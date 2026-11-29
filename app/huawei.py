@@ -64,6 +64,11 @@ def ocr_extract_text(image_base64: str) -> str:
     return "".join(b.words for b in response.result.words_block_list)
 
 
+def image_tagging(image_base64: str) -> list[dict]:
+    """已废弃：华为云图像识别服务停售，视觉识别改走 vision_service（MiniMax/moondream）。"""
+    raise NotImplementedError("华为云图像标签已下线，请使用 app.services.vision_service")
+
+
 def vpc_client():
     from huaweicloudsdkvpc.v2 import VpcClient
     from huaweicloudsdkvpc.v2.region.vpc_region import VpcRegion

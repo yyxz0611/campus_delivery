@@ -48,6 +48,13 @@ class Settings:
     # ---- 华为云 OCR（生产环境用于校验照片中单号/寝室号，未配置则本地质量审核）----
     huawei_ocr_enabled: bool = bool(_env("HW_OCR_ENABLED", ""))
 
+    # ---- 华为云图像标签（识别照片中是否可见外卖内容，未配置则降级为未核验）----
+    huawei_image_enabled: bool = bool(_env("HW_IMAGE_ENABLED", ""))
+
+    # ---- 图片内容理解：主 MiniMax 多模态 / 备本地 moondream，均失败降级 unverified ----
+    vision_enabled: bool = _env("VISION_ENABLED", "1") == "1"
+    ollama_vision_url: str = _env("OLLAMA_VISION_URL", "http://localhost:11435")
+
     # ---- 华为云 AK/SK 与 Region（用于调用 OCR、开通 RDS/Redis 等云 API）----
     huawei_ak: str = _env("HW_AK", "")
     huawei_sk: str = _env("HW_SK", "")
@@ -68,13 +75,13 @@ class Settings:
     smtp_host: str = _env("SMTP_HOST", "smtp.qq.com")
     smtp_port: int = int(_env("SMTP_PORT", "465"))
     smtp_user: str = _env("SMTP_USER", "3338542316@qq.com")
-    smtp_password: str = _env("SMTP_PASSWORD", "cviyrdnsrbgkcibc")
+    smtp_password: str = _env("SMTP_PASSWORD", "")
     email_sender: str = _env("EMAIL_SENDER", "3338542316@qq.com")
 
     # ---- MiniMax 大模型（3.0 多 Agent 助手）----
     minimax_api_key: str = _env("MINIMAX_API_KEY", "")
     minimax_base_url: str = _env("MINIMAX_BASE_URL", "https://api.minimaxi.com/v1")
-    minimax_model: str = _env("MINIMAX_MODEL", "minimax-m3")
+    minimax_model: str = _env("MINIMAX_MODEL", "MiniMax-M3.1-Flash")
     # MiniMax-M3 是推理型模型，思考链会吃掉 token 预算；上限太小会导致输出被截断
     minimax_max_tokens: int = int(_env("MINIMAX_MAX_TOKENS", "8192"))
     minimax_enabled: bool = bool(minimax_api_key)

@@ -93,6 +93,21 @@ nav {
   font-weight: 600;
 }
 
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .cloud-status {
   margin-top: auto;
   background: #1e293b;
@@ -627,6 +642,44 @@ th {
 
 .tl-photos {
   margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tl-photo-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.tl-photo-thumb {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: zoom-in;
+  background: #f8fafc;
+}
+
+.photo-modal {
+  width: 720px;
+  max-width: 92vw;
+  max-height: 90vh;
+  overflow: auto;
+}
+
+.photo-modal-img {
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: block;
+  margin: 8px 0 12px;
 }
 
 .photo-chip {
@@ -642,9 +695,26 @@ th {
   color: #065f46;
 }
 
+.au-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 .au-rejected {
   background: #fee2e2;
   color: #b91c1c;
+}
+
+.audit-result.au-passed {
+  background: #ecfdf5;
+}
+
+.audit-result.au-pending {
+  background: #fffbeb;
+}
+
+.audit-result.au-rejected {
+  background: #fef2f2;
 }
 
 .preview {
@@ -666,6 +736,11 @@ th {
 
 .reject {
   color: var(--danger);
+  font-weight: 600;
+}
+
+.review {
+  color: var(--warn);
   font-weight: 600;
 }
 
@@ -1062,6 +1137,66 @@ th {
   border-color: var(--primary);
 }
 
+.chat-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 0;
+  background: #fff;
+}
+
+.chat-approve-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.chat-image-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 0;
+  background: #fff;
+}
+
+.chat-image-preview img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.chat-msg-img {
+  display: block;
+  max-width: 200px;
+  max-height: 200px;
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+
+.chat-chart {
+  width: 100%;
+  height: 320px;
+  margin: 10px 0;
+}
+
+.chat-table-detail summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 6px 0;
+  user-select: none;
+}
+
+.chat-table-detail summary:hover {
+  color: var(--primary-dark);
+}
+
 /* 运营分析 */
 .ops-input-row {
   display: flex;
@@ -1253,4 +1388,284 @@ th {
   background: #f8fafc;
   color: var(--muted);
   font-weight: 600;
+}
+
+/* ============================================================
+   视觉精修层：quiet 专业风。字体显式选型、克制配色、细腻边界。
+   追加于末尾，仅精修不重构；深色区块（侧栏/余额卡）文字色不动。
+   ============================================================ */
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/static/fonts/inter-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/static/fonts/inter-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/static/fonts/inter-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/static/fonts/inter-700.woff2') format('woff2');
+}
+
+:root {
+  --border: #e6e8ec;
+  --primary: #0d9488;
+  --primary-dark: #0f766e;
+  --text: #1f2937;
+  --muted: #6b7280;
+}
+
+body {
+  font-family: 'Inter', -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  background: #f7f8fa;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 标题层级靠字重与字号对比，而非颜色堆砌 */
+h1 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #111827;
+}
+
+.panel-head {
+  font-weight: 600;
+  color: #111827;
+}
+
+/* 面板与统计卡：细边框 + 极轻阴影，替代厚重投影 */
+.panel,
+.stat {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+}
+
+.stat-num {
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-label {
+  font-weight: 500;
+}
+
+/* 按钮：更明确的边界与过渡反馈 */
+.btn {
+  border-radius: 8px;
+  font-weight: 500;
+  transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+}
+
+.btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.btn.primary:hover {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+}
+
+.mini {
+  transition: background .15s, border-color .15s;
+}
+
+/* 输入与下拉：focus 态给出清晰的视觉锚点 */
+.toolbar input,
+.toolbar select,
+.form-grid input,
+.login-identity input,
+.chat-input-row input,
+.ops-input-row input {
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.toolbar input:focus,
+.toolbar select:focus,
+.form-grid input:focus,
+.login-identity input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, .12);
+}
+
+/* 侧栏导航：当前态用实心主色 + 白字，层级更清晰 */
+.nav-item {
+  transition: background .15s, color .15s;
+}
+
+.nav-item.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.nav-item.active .nav-badge {
+  background: #fff;
+  color: var(--danger);
+}
+
+/* 表格：表头字重与行 hover，提升可读性 */
+th {
+  font-weight: 600;
+  color: #374151;
+}
+
+tbody tr {
+  transition: background .12s;
+}
+
+tbody tr:hover {
+  background: #f9fafb;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 登录页：作为 #app 的 flex 子项需显式占满宽度，否则靠左、右侧留白 */
+.login {
+  width: 100%;
+  flex: 1 1 auto;
+}
+
+/* ============================================================
+   响应式自适应：PC / 平板 / 手机
+   ============================================================ */
+
+@media (max-width: 1024px) {
+  .stat-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  #app {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .sidebar nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 100%;
+    order: 3;
+    gap: 6px;
+  }
+
+  .nav-item {
+    width: auto;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .cloud-status {
+    margin-top: 0;
+    margin-left: auto;
+    padding: 8px 10px;
+  }
+
+  .content {
+    padding: 16px 14px;
+  }
+
+  .stat-cards {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .panel {
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  table {
+    min-width: 600px;
+  }
+
+  .login {
+    padding: 14px;
+  }
+
+  .login-card {
+    width: 100%;
+    padding: 28px 20px;
+  }
+
+  .login-roles {
+    flex-direction: column;
+  }
+
+  .modal {
+    width: 92vw;
+  }
+
+  .photo-modal,
+  .gps-modal {
+    width: 94vw;
+  }
+
+  .chat-bubble {
+    max-width: 88%;
+  }
+
+  .chat-table {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .stat-cards {
+    grid-template-columns: 1fr;
+  }
+
+  h1 {
+    font-size: 18px;
+  }
+
+  .stat-num {
+    font-size: 24px;
+  }
+
+  .content {
+    padding: 12px 10px;
+  }
 }

@@ -11,13 +11,15 @@ from ..llm import get_llm
 from ..prompts import ANOMALY_AGENT_PROMPT
 from ..tools.anomaly_tools import ANOMALY_TOOLS
 from ..tools.notification_tools import NOTIFICATION_TOOLS
+from ..tools.risk_tools import RISK_TOOLS
+from ..tools.tracking_tools import TRACKING_TOOLS
 
 logger = logging.getLogger(__name__)
 
 AGENT_ERROR_REPLY = "抱歉，我这边暂时连接不上模型服务，没能完成这次查询。请稍后重试，或直接联系人工客服处理。"
 
-# 异常应急 Agent 的全部工具：订单轨迹 / 异常上报 / 向通知中心发消息
-AGENT_TOOLS = list(ANOMALY_TOOLS) + list(NOTIFICATION_TOOLS)
+# 异常应急 Agent 的全部工具：订单轨迹 / 异常上报 / 通知 / 风险监管 / 轨迹操作
+AGENT_TOOLS = list(ANOMALY_TOOLS) + list(NOTIFICATION_TOOLS) + list(RISK_TOOLS) + list(TRACKING_TOOLS)
 
 
 def build_anomaly_agent():

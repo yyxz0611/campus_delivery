@@ -51,6 +51,7 @@ def _extract_table(messages: list) -> dict | None:
                 "column_labels": data.get("column_labels", []),
                 "rows": data.get("rows", []),
                 "overview": data.get("overview", {}),
+                "chart": data.get("chart"),
             }
     return None
 
@@ -68,7 +69,7 @@ def _direct_answer(text: str) -> dict:
         logger.exception("运营降级查询失败: %s", exc)
         return {"messages": [AIMessage(content=AGENT_ERROR_REPLY)]}
 
-    reply = result.get("summary") or "已取到最新数据，明细见下方表格。"
+    reply = result.get("summary") or "已取到最新数据，明细见下方图表。"
     return {
         "messages": [AIMessage(content=reply)],
         "table": {
@@ -78,6 +79,7 @@ def _direct_answer(text: str) -> dict:
             "column_labels": result.get("column_labels", []),
             "rows": result.get("rows", []),
             "overview": result.get("overview", {}),
+            "chart": result.get("chart"),
         },
     }
 

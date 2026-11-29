@@ -40,6 +40,14 @@ def history(limit: int = 50, x_auth_token: str | None = Header(None), db: Sessio
     return notification_service.history(db, limit, role=role, user_id=user_id)
 
 
+@router.get("/unread-count")
+def unread_count(x_auth_token: str | None = Header(None), db: Session = Depends(get_db)):
+    current = parse_token(x_auth_token)
+    if not current:
+        raise HTTPException(401, "未登录")
+    return {"count": notification_service.unread_count(db, role=current[1], user_id=current[0])}
+
+
 @router.post("/{notification_id}/read")
 def mark_read(notification_id: int, x_auth_token: str | None = Header(None), db: Session = Depends(get_db)):
     current = parse_token(x_auth_token)

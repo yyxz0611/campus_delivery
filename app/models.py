@@ -80,6 +80,10 @@ class Order(Base):
         back_populates="order", cascade="all, delete-orphan", order_by="DeliveryNode.occurred_at"
     )
 
+    photos: Mapped[list["PhotoRecord"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan", order_by="PhotoRecord.uploaded_at"
+    )
+
 
 class DeliveryNode(Base):
     """配送轨迹节点：每一次交接/运输/到达/交付都会产生带时间戳+经纬度的日志。"""
@@ -122,6 +126,7 @@ class PhotoRecord(Base):
     reject_reason: Mapped[str] = mapped_column(Text, default="")
 
     node: Mapped["DeliveryNode | None"] = relationship(back_populates="photos")
+    order: Mapped["Order"] = relationship(back_populates="photos")
 
 
 class Anomaly(Base):

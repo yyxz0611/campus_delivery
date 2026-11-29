@@ -1,4 +1,4 @@
-"""照片上传与审核路由。"""
+"""照片上传与审核路由：仅管理员和骑手可上传，必须指定配送节点。"""
 from __future__ import annotations
 
 import base64
@@ -10,16 +10,19 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..auth_deps import require_role
 from ..config import settings
 from ..database import get_db
-from ..services import image_audit, notification_service
+from ..services import image_audit, notification_service, risk_monitor_service
 
 router = APIRouter(prefix="/api/photos", tags=["photos"])
+
+STATUS_LABELS = {"passed": "通过", "pending": "待人工复核", "rejected": "审核不通过"}
 
 
 class PhotoUpload(BaseModel):
     order_id: int
-    node_id: int | None = None
+    node_id: int
     file_base64: str
     file_ext: str = "jpg"
     expected_order_no: str = ""
@@ -27,10 +30,22 @@ class PhotoUpload(BaseModel):
 
 
 @router.post("/upload")
-def upload_photo(payload: PhotoUpload, db: Session = Depends(get_db)):
+def upload_photo(
+    payload: PhotoUpload,
+    db: Session = Depends(get_db),
+    current: tuple[int, str] = Depends(require_role("admin", "rider")),
+):
+    user_id, role = current
     order = db.get(models.Order, payload.order_id)
     if order is None:
         raise HTTPException(404, "订单不存在")
+
+    if role == "rider" and order.rider_user_id != user_id:
+        raise HTTPException(403, "只能为自己负责的订单上传照片")
+
+    node = db.get(models.DeliveryNode, payload.node_id)
+    if node is None or node.order_id != payload.order_id:
+        raise HTTPException(400, "配送节点不存在或不属于该订单")
 
     try:
         data = base64.b64decode(payload.file_base64)
@@ -42,17 +57,17 @@ def upload_photo(payload: PhotoUpload, db: Session = Depends(get_db)):
     abs_path = settings.upload_dir / fname
     abs_path.write_bytes(data)
 
-    passed, result, reason = image_audit.audit_image(
+    status, result, reason = image_audit.audit_image(
         data,
-        expected_order_no=payload.expected_order_no or order.order_no,
-        expected_room=payload.expected_room or order.dorm_room,
+        expected_order_no=order.order_no,
+        expected_room=order.dorm_room,
     )
 
     photo = models.PhotoRecord(
         order_id=payload.order_id,
         node_id=payload.node_id,
         file_path=rel_path,
-        audit_status="passed" if passed else "rejected",
+        audit_status=status,
         audit_metrics=image_audit.analyze_image(data),
         audit_result=result,
         reject_reason=reason,
@@ -62,13 +77,25 @@ def upload_photo(payload: PhotoUpload, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(photo)
 
-    customer = order.customer_name
+    status_label = STATUS_LABELS.get(status, status)
+    detail = f"{('：' + reason) if reason else ''}"
     notification_service.notify(
         db,
         order.id,
-        "照片审核" + ("通过" if passed else "被拒"),
-        f"订单 {order.order_no} 关键节点照片审核{'通过' if passed else '被拒'}{'' if passed else '：' + reason}",
+        f"照片审核{status_label}",
+        f"订单 {order.order_no} 节点照片审核{status_label}{detail}",
+        target_role="admin",
     )
+    if order.rider_user_id:
+        notification_service.notify(
+            db,
+            order.id,
+            f"照片审核{status_label}",
+            f"订单 {order.order_no} 节点照片审核{status_label}{detail}",
+            target_user_id=order.rider_user_id,
+        )
+
+    risk_monitor_service.check_order_risk(db, order)
 
     return {
         "id": photo.id,

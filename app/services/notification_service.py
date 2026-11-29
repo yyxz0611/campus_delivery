@@ -144,6 +144,35 @@ def history(db: Session, limit: int = 50, role: str | None = None, user_id: int 
     return result
 
 
+def unread_count(db: Session, role: str | None = None, user_id: int | None = None) -> int:
+    """统计当前用户全部可见、未删除且未读的通知数（不受 history 的 limit 截断影响）。"""
+    rows = list(db.scalars(select(models.Notification)).all())
+    count = 0
+    for n in rows:
+        tr = n.target_role
+        tu = n.target_user_id
+        visible = False
+        if tr is None and tu is None:
+            visible = True
+        elif role and tr == role:
+            visible = True
+        elif user_id and tu == user_id:
+            visible = True
+        if not visible:
+            continue
+        if user_id:
+            state = db.scalar(
+                select(models.NotificationUserState).where(
+                    models.NotificationUserState.notification_id == n.id,
+                    models.NotificationUserState.user_id == user_id,
+                )
+            )
+            if state and (state.is_read or state.is_deleted):
+                continue
+        count += 1
+    return count
+
+
 def _get_or_create_state(db: Session, notification_id: int, user_id: int) -> models.NotificationUserState:
     state = db.scalar(
         select(models.NotificationUserState).where(

@@ -108,6 +108,36 @@ QUESTION_PATTERNS: tuple[dict[str, str], ...] = (
 
 SUPPORTED_QUESTIONS: tuple[str, ...] = tuple(item["label"] for item in QUESTION_PATTERNS)
 
+# 各指标的默认图表类型：分布/占比类用饼图，数量对比类用条形图
+CHART_TYPE_BY_INTENT = {
+    "各楼栋超时统计": "bar",
+    "异常类型分布": "pie",
+    "异常处理进度": "pie",
+    "各楼栋订单量": "bar",
+    "订单状态分布": "pie",
+}
+
+
+def build_chart(intent: str, columns: list, column_labels: list, rows: list) -> dict | None:
+    """把查询结果转成 ECharts 图表配置（类型 + 中文维度/数值标签 + 数据点）。"""
+    if not rows or len(columns) < 2:
+        return None
+    dim_col, val_col = columns[0], columns[1]
+    data = [
+        {"name": str(r[dim_col]), "value": r[val_col]}
+        for r in rows
+        if r.get(val_col) is not None
+    ]
+    if not data:
+        return None
+    return {
+        "type": CHART_TYPE_BY_INTENT.get(intent, "bar"),
+        "title": intent,
+        "dimension_label": column_labels[0] if column_labels else dim_col,
+        "value_label": column_labels[1] if len(column_labels) > 1 else val_col,
+        "data": data,
+    }
+
 SUGGESTED_QUESTIONS: tuple[str, ...] = (
     "各楼栋超时订单数量",
     "异常类型分布",
@@ -147,4 +177,5 @@ def ask(question: str) -> dict[str, Any]:
     payload["column_labels"] = ops_semantic.result_column_labels(payload["columns"])
     payload["summary"] = ops_semantic.build_summary(payload["columns"], payload["rows"])
     payload["overview"] = ops_semantic.result_overview(payload["columns"], payload["rows"])
+    payload["chart"] = build_chart(payload["intent"], payload["columns"], payload["column_labels"], payload["rows"])
     return payload

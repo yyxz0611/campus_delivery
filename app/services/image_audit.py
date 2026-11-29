@@ -1,10 +1,12 @@
-"""照片审核：黑图/花图/模糊检测（PIL+numpy 真实计算）+ 单号/寝室号识别（预留华为云 OCR）。
+"""照片审核：黑图/花图/模糊检测（PIL+numpy 真实计算）+ 单号/寝室号识别（华为云 OCR）+ 外卖内容识别（主 MiniMax 多模态 / 备本地 moondream）。
 
-硬性规则：
-- 黑图（平均亮度过低）-> 拒绝
-- 花图（随机噪声/颜色熵异常）-> 拒绝
-- 过度模糊（边缘过少）-> 拒绝
-生产环境通过 HW_OCR_ENABLED 对接华为云 OCR 校验单号与寝室号；本地演示为质量审核模式。
+审核三态（均允许上传保存，不阻断）：
+- passed：质量正常，单号/寝室号核验通过，可见外卖内容（视觉服务未启用时不阻塞）
+- pending：已保存，待人工复核（OCR 缺单号/寝室号、画面清晰但未见外卖内容）
+- rejected：质量问题（黑图/花图/模糊），已保存但审核不通过
+
+OCR / 视觉识别缺漏不拒绝上传，只降级为 pending 并计入订单风险权重；
+云服务未配置或调用失败时降级为 unverified，不视为识别失败。
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from typing import Any
 
 import numpy as np
 from PIL import Image, ImageStat
+
 
 
 def _open(data: bytes) -> Image.Image:
@@ -74,8 +77,8 @@ def audit_image(
     data: bytes,
     expected_order_no: str = "",
     expected_room: str = "",
-) -> tuple[bool, dict[str, Any], str]:
-    """返回 (是否通过, 审核结果, 拒绝原因)。"""
+) -> tuple[str, dict[str, Any], str]:
+    """返回 (审核状态 passed/pending/rejected, 审核结果, 原因说明)。"""
     metrics = analyze_image(data)
 
     is_black = metrics["brightness"] < 30
@@ -88,19 +91,22 @@ def audit_image(
         "is_flower_noise": bool(is_flower_noise),
         "has_order_no": "unverified",
         "has_room": "unverified",
-        "has_context": not (is_black or is_flower_noise),
+        "has_food": "unverified",
+        "vision_mode": "disabled",
         "ocr_mode": "quality_only",
     }
 
-    reasons: list[str] = []
-    if is_black:
-        reasons.append("黑图（亮度不足），视为无效上传")
-    if is_flower_noise:
-        reasons.append("花图（色彩噪声异常），视为无效上传")
-    if is_blurry:
-        reasons.append("图片过度模糊，无法辨认")
+    reject_reasons: list[str] = []
+    review_reasons: list[str] = []
 
-    # 生产：华为云 OCR 校验单号与寝室号（识别成功才纳入硬性拒绝，调用失败则降级为质量审核）
+    if is_black:
+        reject_reasons.append("黑图（亮度不足），视为无效上传")
+    if is_flower_noise:
+        reject_reasons.append("花图（色彩噪声异常），视为无效上传")
+    if is_blurry:
+        reject_reasons.append("图片过度模糊，无法辨认")
+
+    # 华为云 OCR 校验单号与寝室号：缺字只降级为待复核，不拒绝上传
     if _ocr_enabled():
         ocr_text = huawei_ocr_extract(data)
         if ocr_text is not None:
@@ -109,18 +115,43 @@ def audit_image(
             result["has_order_no"] = bool(expected_order_no and expected_order_no in ocr_text)
             result["has_room"] = bool(expected_room and expected_room in ocr_text)
             if expected_order_no and expected_order_no not in ocr_text:
-                reasons.append("照片中未识别到清晰的外卖单号")
+                review_reasons.append("照片中未识别到清晰的外卖单号")
             if expected_room and expected_room not in ocr_text:
-                reasons.append("照片中未识别到寝室号/环境背景")
+                review_reasons.append("照片中未识别到寝室号/环境背景")
 
-    passed = not reasons
-    return passed, result, "；".join(reasons)
+    # 视觉识别外卖内容（主 MiniMax 多模态 / 备本地 moondream）：仅对质量正常的图片调用
+    if not (is_black or is_flower_noise or is_blurry):
+        import base64
+
+        from . import vision_service
+
+        vision = vision_service.analyze_food(base64.b64encode(data).decode())
+        result["vision_mode"] = vision["source"]
+        if vision.get("detail"):
+            result["vision_detail"] = vision["detail"]
+        if vision["has_food"] != "unverified":
+            result["has_food"] = vision["has_food"]
+            if vision["has_food"] is False:
+                review_reasons.append("画面清晰但未识别到外卖内容")
+
+    if reject_reasons:
+        status = "rejected"
+        reasons = reject_reasons
+    elif review_reasons:
+        status = "pending"
+        reasons = review_reasons
+    else:
+        status = "passed"
+        reasons = []
+
+    return status, result, "；".join(reasons)
 
 
 def _ocr_enabled() -> bool:
     from ..config import settings
 
     return settings.huawei_ocr_enabled and settings.huawei_credentials_ready
+
 
 
 def huawei_ocr_extract(data: bytes) -> str | None:

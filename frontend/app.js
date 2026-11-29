@@ -39,10 +39,16 @@ createApp({
       trackOrderNo: '',
       trackLog: {},
 
+      photoView: null,
+
       photoOrderId: null,
+      photoNodeId: null,
+      photoNodes: [],
       photoBase64: '',
       photoPreview: '',
       photoResult: null,
+
+      unreadTotal: 0,
 
       anomalyOrderId: null,
       anomalyType: 'not_delivered',
@@ -65,7 +71,7 @@ createApp({
       currentRole: '',
       roles: [
         { id: 'admin', name: '管理员', icon: '🏫', tip: '统筹调度 · 照片审核 · 异常处置', desc: '平台统筹视角：全程监控订单、照片审核、异常处置、车次与人力调度。', tabs: ['dashboard', 'people', 'orders', 'tracking', 'photos', 'anomalies', 'dispatch', 'notifications', 'assistant', 'profile'] },
-        { id: 'rider', name: '骑手', icon: '🛵', tip: '拍照上传 · 推进配送节点', desc: '骑手端：取餐 → 校外交接 → 到寝，每到一个关键节点拍照上传并推进状态，系统自动记录轨迹。', tabs: ['orders', 'tracking', 'photos', 'anomalies', 'notifications', 'assistant', 'profile'] },
+        { id: 'rider', name: '骑手', icon: '🛵', tip: '拍照上传 · 推进配送节点', desc: '骑手端：取餐 → 校外交接 → 到寝，每到一个节点拍照上传并推进状态，系统自动记录轨迹。', tabs: ['orders', 'tracking', 'photos', 'anomalies', 'notifications', 'assistant', 'profile'] },
         { id: 'student', name: '学生', icon: '👨‍🎓', tip: '查轨迹 · 上报异常 · 接收反馈', desc: '学生端：查看自己的订单和配送轨迹、上报异常、接收处理反馈。', tabs: ['orders', 'tracking', 'anomalies', 'notifications', 'assistant', 'profile'] },
       ],
 
@@ -89,7 +95,7 @@ createApp({
       },
       balance: { transactions: [] },
 
-      chat: { input: '', loading: false },
+      chat: { input: '', loading: false, autoApprove: false, imageBase64: '', imagePreview: '' },
 
       // 每个角色一条独立会话：切换角色时互不干扰
       chats: {
@@ -129,6 +135,7 @@ createApp({
     this.loadAll();
     setInterval(() => this.refreshNotifications(), 5000);
     setInterval(() => { if (this.current === 'dispatch' && this.dispatch.plan) this.refreshRiders(); }, 10000);
+    window.addEventListener('resize', this.resizeCharts);
   },
 
   methods: {
@@ -144,6 +151,7 @@ createApp({
       if (id === 'notifications') this.refreshNotifications();
       if (id === 'photos') this.loadOrders();
       if (id === 'dispatch') this.drawMapSoon();
+      if (id === 'assistant') this.renderAllCharts();
       if (id === 'profile') { this.initProfile(); this.loadTransactions(); }
       if (id === 'people') this.loadPeople();
     },
@@ -167,24 +175,111 @@ createApp({
 
     async sendChat() {
       const text = this.chat.input.trim();
-      if (!text || this.chat.loading) return;
+      if ((!text && !this.chat.imageBase64) || this.chat.loading) return;
       const c = this.currentChat;
       const threadId = this.ensureThreadId();
-      c.messages.push({ role: 'user', content: text });
+      const imgData = this.chat.imageBase64;
+      const imgPreview = this.chat.imagePreview;
+      c.messages.push({ role: 'user', content: text || '（发送了一张图片）', image: imgPreview || null });
       this.chat.input = '';
+      this.chat.imageBase64 = '';
+      this.chat.imagePreview = '';
       this.chat.loading = true;
       this.scrollChat();
       try {
-        const r = await this.api('POST', '/api/assistant/chat', { message: text, thread_id: threadId });
+        const r = await this.api('POST', '/api/assistant/chat', {
+          message: text,
+          thread_id: threadId,
+          image_base64: imgData || null,
+          auto_approve: this.chat.autoApprove,
+        });
         const reply = r && r.reply ? r.reply : (r && r.detail ? r.detail : '助手暂时无法响应，请稍后再试。');
         if (r && r.thread_id) c.thread_id = r.thread_id;
         const table = r && r.table ? r.table : null;
+        if (table && table.chart) {
+          table.chart.dom_id = 'chart_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        }
         c.messages.push({ role: 'assistant', content: reply, table });
+        if (table && table.chart) this.renderChart(table.chart);
       } catch (e) {
         c.messages.push({ role: 'assistant', content: '网络异常，请稍后再试。' });
       }
       this.chat.loading = false;
       this.scrollChat();
+    },
+
+    onChatImagePick(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.chat.imageBase64 = reader.result.split(',')[1] || '';
+        this.chat.imagePreview = reader.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    },
+
+    clearChatImage() {
+      this.chat.imageBase64 = '';
+      this.chat.imagePreview = '';
+    },
+
+    renderChart(chart) {
+      this.$nextTick(() => {
+        const el = document.getElementById(chart.dom_id);
+        if (!el || typeof echarts === 'undefined') return;
+        let instance = echarts.getInstanceByDom(el);
+        if (!instance) instance = echarts.init(el);
+        let option;
+        if (chart.type === 'pie') {
+          option = {
+            tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+            legend: { bottom: 0, textStyle: { fontSize: 11 } },
+            series: [{
+              name: chart.title,
+              type: 'pie',
+              radius: ['30%', '58%'],
+              center: ['50%', '46%'],
+              data: chart.data,
+              label: { formatter: '{b}\n{c} ({d}%)', fontSize: 11 },
+            }],
+          };
+        } else {
+          option = {
+            tooltip: { trigger: 'axis' },
+            grid: { left: 10, right: 30, top: 20, bottom: 10, containLabel: true },
+            xAxis: { type: 'value', name: chart.value_label },
+            yAxis: { type: 'category', data: chart.data.map(d => d.name), inverse: true },
+            series: [{
+              type: 'bar',
+              data: chart.data.map(d => d.value),
+              itemStyle: { color: '#10b981' },
+              label: { show: true, position: 'right' },
+              barMaxWidth: 26,
+            }],
+          };
+        }
+        instance.setOption(option);
+        instance.resize();
+      });
+    },
+
+    renderAllCharts() {
+      const c = this.currentChat;
+      (c.messages || []).forEach(m => {
+        if (m.table && m.table.chart && m.table.chart.dom_id) {
+          this.renderChart(m.table.chart);
+        }
+      });
+    },
+
+    resizeCharts() {
+      if (typeof echarts === 'undefined') return;
+      document.querySelectorAll('.chat-chart').forEach(el => {
+        const instance = echarts.getInstanceByDom(el);
+        if (instance) instance.resize();
+      });
     },
 
     scrollChat() {
@@ -488,6 +583,8 @@ createApp({
 
     async refreshNotifications() {
       this.notifications = await this.api('GET', '/api/notifications/history?limit=50');
+      const r = await this.api('GET', '/api/notifications/unread-count');
+      if (r && typeof r.count === 'number') this.unreadTotal = r.count;
     },
 
     filteredNotifications() {
@@ -501,17 +598,20 @@ createApp({
       if (n.is_read) return;
       n.is_read = true;
       await this.api('POST', '/api/notifications/' + n.id + '/read');
+      this.refreshNotifications();
     },
 
     async markAllRead() {
       await this.api('POST', '/api/notifications/read-all');
       this.notifications.forEach(n => { n.is_read = true; });
+      this.refreshNotifications();
     },
 
     async deleteNotification(n) {
       if (!confirm('确定删除该通知？')) return;
       await this.api('DELETE', '/api/notifications/' + n.id);
       this.notifications = this.notifications.filter(x => x.id !== n.id);
+      this.refreshNotifications();
     },
 
     openCreate() {
@@ -714,16 +814,39 @@ createApp({
       this.photoBase64 = c.toDataURL('image/png').split(',')[1];
     },
 
+    photoStatusText(status) {
+      const labels = { passed: '✅ 通过', pending: '⏳ 待人工复核', rejected: '❌ 审核不通过' };
+      return labels[status] || status;
+    },
+
+    foodText(auditResult) {
+      const v = auditResult && auditResult.has_food;
+      if (v === true) return '已识别到外卖';
+      if (v === false) return '未识别到外卖';
+      return '未核验（视觉识别未启用或暂不可用）';
+    },
+
+    async loadPhotoNodes() {
+      this.photoNodeId = null;
+      this.photoNodes = [];
+      if (!this.photoOrderId) return;
+      const nodes = await this.api('GET', '/api/tracking/' + this.photoOrderId);
+      if (nodes && nodes.detail) return;
+      this.photoNodes = nodes || [];
+    },
+
     async uploadPhoto() {
-      if (!this.photoOrderId || !this.photoBase64) { alert('请选择订单并上传/生成图片'); return; }
-      const order = this.orders.find(o => o.id === this.photoOrderId);
-      this.photoResult = await this.api('POST', '/api/photos/upload', {
+      if (!this.photoOrderId || !this.photoNodeId) { alert('请选择订单和配送节点'); return; }
+      if (!this.photoBase64) { alert('请上传或生成图片'); return; }
+      const res = await this.api('POST', '/api/photos/upload', {
         order_id: this.photoOrderId,
+        node_id: this.photoNodeId,
         file_base64: this.photoBase64,
         file_ext: 'png',
-        expected_order_no: order ? order.order_no : '',
-        expected_room: order ? order.dorm_room : '',
       });
+      if (res && res.detail) { alert(res.detail); return; }
+      this.photoResult = res;
+      this.refreshNotifications();
     },
 
     async loadAnomalies() {
@@ -778,10 +901,13 @@ createApp({
     async resolveAnomaly(a) { await this.api('POST', `/api/anomalies/${a.id}/resolve?resolution=已核实并退款完成`); this.loadAnomalies(); },
 
     async viewAnomalyTrajectory(a) {
-      const order = this.orders.find(o => o.id === a.order_id);
-      this.trackOrderNo = order ? order.order_no : a.order_id;
       this.current = 'tracking';
+      this.trackOrderNo = a.order_no;
       this.loadTrajectory();
+    },
+
+    viewPhoto(node, photo) {
+      this.photoView = { ...photo, node_label: node.node_label };
     },
 
     async planDispatch() {

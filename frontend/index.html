@@ -61,6 +61,7 @@
           </div>
         </div>
       </div>
+
     </div>
 
     <template v-else>
@@ -76,6 +77,8 @@
           <button v-for="t in visibleTabs" :key="t.id" class="nav-item" :class="{active: current===t.id}"
             @click="switchTab(t.id)">
             <span>{{ t.icon }}</span> {{ t.name }}
+            <span v-if="t.id==='notifications' && unreadTotal>0" class="nav-badge">{{ unreadTotal > 99 ? '99+' :
+              unreadTotal }}</span>
           </button>
         </nav>
         <div class="cloud-status">
@@ -215,9 +218,11 @@
                     '—' }})</div>
                   <div v-if="n.note" class="tl-note">{{ n.note }}</div>
                   <div v-if="n.photos.length" class="tl-photos">
-                    <span v-for="p in n.photos" :key="p.id" class="photo-chip" :class="'au-'+p.audit_status">
-                      📷 照片{{ p.audit_status==='passed'?'已审核通过':'已拒绝' }}
-                    </span>
+                    <div v-for="p in n.photos" :key="p.id" class="tl-photo-item">
+                      <img :src="'/static/' + p.file_path" class="tl-photo-thumb" @click="viewPhoto(n, p)" alt="节点照片" />
+                      <span class="photo-chip" :class="'au-'+p.audit_status">{{ photoStatusText(p.audit_status)
+                        }}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -227,12 +232,17 @@
 
         <!-- 照片审核 -->
         <section v-if="current==='photos'">
-          <h1>关键节点照片上传与审核</h1>
+          <h1>节点照片上传与审核</h1>
           <div class="panel">
             <div class="toolbar">
-              <select v-model="photoOrderId">
+              <select v-model="photoOrderId" @change="loadPhotoNodes">
                 <option :value="null">选择订单</option>
                 <option v-for="o in orders" :key="o.id" :value="o.id">{{ o.order_no }} - {{ o.customer_name }}</option>
+              </select>
+              <select v-model="photoNodeId">
+                <option :value="null">选择配送节点</option>
+                <option v-for="n in photoNodes" :key="n.id" :value="n.id">{{ n.node_label }} · {{ n.occurred_at }}
+                </option>
               </select>
               <input type="file" accept="image/*" @change="onFilePick" />
               <button class="btn primary" @click="uploadPhoto">上传并审核</button>
@@ -244,16 +254,18 @@
               <button class="btn warn" @click="genDemo('blurry')">模糊图</button>
               <button class="btn warn" @click="genDemo('noise')">花图</button>
             </div>
+            <p v-if="photoOrderId && !photoNodes.length" class="hint">该订单还没有已发生的配送节点，请先在「订单管理」推进配送环节。</p>
           </div>
-          <div v-if="photoResult" class="panel">
+          <div v-if="photoResult && !photoResult.detail" class="panel">
             <img v-if="photoPreview" :src="photoPreview" class="preview" />
             <div class="audit-result" :class="'au-'+photoResult.audit_status">
-              <h3>审核结论：{{ photoResult.audit_status === 'passed' ? '✅ 通过' : '❌ 拒绝' }}</h3>
-              <p v-if="photoResult.reject_reason" class="reject">{{ photoResult.reject_reason }}</p>
+              <h3>审核结论：{{ photoStatusText(photoResult.audit_status) }}</h3>
+              <p v-if="photoResult.reject_reason" :class="photoResult.audit_status==='rejected' ? 'reject' : 'review'">
+                {{ photoResult.reject_reason }}</p>
               <div class="metrics">
                 <span>亮度 {{ photoResult.audit_metrics.brightness }}</span>
                 <span>清晰度 {{ photoResult.audit_metrics.edge_variance }}</span>
-                <span>色彩度 {{ photoResult.audit_metrics.colorfulness }}</span>
+                <span>色彩熵 {{ photoResult.audit_metrics.color_entropy }}</span>
                 <span>熵 {{ photoResult.audit_metrics.entropy }}</span>
               </div>
               <div class="metrics">
@@ -261,6 +273,10 @@
                 <span>花图：{{ photoResult.audit_result.is_flower_noise?'是':'否' }}</span>
                 <span>模糊：{{ photoResult.audit_result.is_blurry?'是':'否' }}</span>
                 <span>OCR：{{ photoResult.audit_result.ocr_mode }}</span>
+              </div>
+              <div class="metrics">
+                <span>外卖内容：{{ foodText(photoResult.audit_result) }}</span>
+                <span>视觉识别：{{ photoResult.audit_result.vision_mode }}</span>
               </div>
             </div>
           </div>
@@ -668,29 +684,50 @@
                 <p class="hint">比如问我：「我的外卖还没送到，能帮我查查吗？」</p>
               </div>
               <div v-for="(m, idx) in currentChat.messages" :key="idx" class="chat-msg" :class="m.role">
-                <div class="chat-bubble">{{ m.content }}</div>
+                <div class="chat-bubble">
+                  <img v-if="m.image" :src="m.image" class="chat-msg-img" alt="图片附件" />
+                  {{ m.content }}
+                </div>
                 <div v-if="m.table" class="chat-table">
                   <div v-if="m.table.summary" class="chat-table-summary">{{ m.table.summary }}</div>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th v-for="(c, i) in m.table.columns" :key="c">{{ m.table.column_labels[i] || c }}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="(row, r) in m.table.rows" :key="r">
-                        <td v-for="c in m.table.columns" :key="c">{{ row[c] }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
+                  <div v-if="m.table.chart" :id="m.table.chart.dom_id" class="chat-chart"></div>
+                  <details v-if="m.table.rows && m.table.rows.length" class="chat-table-detail">
+                    <summary>查看明细数据</summary>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th v-for="(c, i) in m.table.columns" :key="c">{{ m.table.column_labels[i] || c }}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(row, r) in m.table.rows" :key="r">
+                          <td v-for="c in m.table.columns" :key="c">{{ row[c] }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </details>
                 </div>
               </div>
               <div v-if="chat.loading" class="chat-msg assistant">
                 <div class="chat-bubble">正在思考...</div>
               </div>
             </div>
+            <div class="chat-options">
+              <label class="chat-approve-toggle">
+                <input type="checkbox" v-model="chat.autoApprove" />
+                自动审批（开启后 Agent 可直接推进配送节点，关闭则先给确认提示）
+              </label>
+            </div>
+            <div v-if="chat.imagePreview" class="chat-image-preview">
+              <img :src="chat.imagePreview" alt="附件预览" />
+              <button class="mini warn" @click="clearChatImage">移除</button>
+            </div>
             <div class="chat-input-row">
-              <input v-model="chat.input" @keyup.enter="sendChat" placeholder="输入你的问题，回车发送" :disabled="chat.loading" />
+              <input type="file" accept="image/*" ref="chatImageInput" style="display:none" @change="onChatImagePick" />
+              <button class="btn" @click="$refs.chatImageInput.click()" :disabled="chat.loading"
+                title="上传图片附件">📎</button>
+              <input v-model="chat.input" @keyup.enter="sendChat" placeholder="输入你的问题，可带图片附件"
+                :disabled="chat.loading" />
               <button class="btn primary" :disabled="chat.loading" @click="sendChat">发送</button>
             </div>
           </div>
@@ -735,10 +772,26 @@
           </div>
         </div>
       </div>
+      <!-- 节点照片查看弹窗：点击缩略图放大，可保存 -->
+      <div v-if="photoView" class="modal-mask" @click="photoView=null">
+        <div class="modal photo-modal" @click.stop>
+          <div class="panel-head">节点照片 · {{ photoView.node_label }}
+            <span class="photo-chip" :class="'au-'+photoView.audit_status">{{ photoStatusText(photoView.audit_status)
+              }}</span>
+          </div>
+          <img :src="'/static/' + photoView.file_path" class="photo-modal-img" alt="节点照片大图" />
+          <div class="modal-actions">
+            <a class="btn" :href="'/static/' + photoView.file_path" :download="'node_photo_' + photoView.id + '.png'"
+              target="_blank">保存图片</a>
+            <button class="btn primary" @click="photoView=null">关闭</button>
+          </div>
+        </div>
+      </div>
     </template>
   </div>
 
   <script src="/vue.global.prod.js"></script>
+  <script src="/echarts.min.js"></script>
   <script>
     window._AMapSecurityConfig = { securityJsCode: '74094a260f7df449781c1cf7f02dda24' };
   </script>

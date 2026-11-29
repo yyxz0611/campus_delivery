@@ -15,6 +15,8 @@
 | 2.0 | FastAPI + 规则驱动服务层（12 张表 / 9 路由 / 8 服务，按 `docs/design.md` 口径） | 已结项，已提交 GitHub（原始基线已改写为 `28939e3`） |
 | **3.0** | 在 2.0 之上叠加 **LangGraph Supervisor 多 Agent 层**（异常应急 + 运营分析两个业务子 Agent），LLM 负责意图理解与编排，确定性算法仍由原服务层承担 | 本文档描述的版本 |
 | **3.1** | 运营分析并入 AI 助手对话（`ops_agent` + `ask_ops_metrics`），独立分析页签下线；补齐统一鉴权依赖与只读闸门 | 2026-10-28 增量，已包含在本文档 |
+| **3.2** | 图片审核链路升级：节点照片上传（仅 admin/rider、节点必选）、OCR 缺字软审核三态（不阻断上传）、图片风险权重并入订单风险、风险监管 Agent 工具、高风险管理员定向预警（持久化查重）、通知未读红气泡 + 全量未读数接口 | 2026-11-29 增量，已包含在本文档 |
+| **3.3** | 图片内容理解主备链路（主 MiniMax-M3.1-Flash 多模态、备本地 moondream，均实测可用）；AI 助手支持图片附件；轨迹可操作工具（查轨迹/推进节点/补录备注/查照片）；自动审批开关（关=推进前确认，开=自动推进）；运营汇报改 ECharts 图表 + 简洁分析（替代纯表格）；轨迹页照片可放大保存 | 2026-11-29 增量，已包含在本文档 |
 
 ### 0.2 本文档的写作约束
 
@@ -26,10 +28,10 @@
 
 | 项 | 数值 | 统计方式 |
 |---|---|---|
-| 后端 Python 文件 | 52 个 | `app/` 下全部 `.py` |
-| 后端代码行数 | 5056 行 | 同上 |
-| 测试文件 / 代码行 | 11 个 / 1231 行 | `tests/` |
-| 自动化测试用例 | **147 项**（可收集） | `pytest --collect-only` |
+| 后端 Python 文件 | 56 个 | `app/` 下全部 `.py` |
+| 后端代码行数 | 5705 行 | 同上 |
+| 测试文件 / 代码行 | 10 个 / 1322 行 | `tests/` |
+| 自动化测试用例 | **154 项**（实测全绿） | `pytest -q` |
 | 前端资源 | `index.html` 37KB / `app.js` 35KB / `style.css` 19KB / `vue.global.prod.js` 143KB | `frontend/` |
 
 测试用例分布：
@@ -45,10 +47,9 @@
 | `tests/test_ops_router.py` | 8 | 接口挂载、请求体 Schema、闸门错误码 | 全部通过 |
 | `tests/test_ops_auth.py` | 7 | 运营接口鉴权：无 token、伪造 token、角色不符、多角色放行 | 全部通过 |
 | `tests/test_assistant_sessions.py` | 13 | 会话按角色隔离、通知工具权限矩阵 | 全部通过 |
-| `tests/test_api.py` | 8 | 订单全链路、照片审核、异常闭环、调度、元信息 | **受限环境无法运行**（见下） |
+| `tests/test_api.py` | 16 | 订单全链路、节点照片上传鉴权与三态审核、图片风险预警与查重、未读数、异常闭环、调度 | 全部通过（本地实测 154 项全绿） |
 
-> **测试运行环境说明**：147 项中，除 `test_api.py` 的 8 项外共 139 项直接调用函数与 LangGraph 图，可在任意环境运行，本次实测全绿。
-> `test_api.py` 的 8 项依赖 `starlette.TestClient`，其内部需启动 anyio event loop（涉及本地 socket），在**禁用本地 socket 的受限运行环境**下会被系统拦截并报 `OSError: [WinError 10051]`，属环境限制而非代码缺陷；在允许本地 socket 的正常开发环境下该 8 项通过（2.0 阶段已验证 api 8 项全绿）。
+> **测试运行环境说明**：154 项在本地开发环境（允许本地回环 socket）实测全部通过（`pytest -q`，5.08s）。在禁用本地 socket 的受限环境下，`test_api.py` 的 16 项依赖 `starlette.TestClient` 会报 `OSError: [WinError 10051]`，属环境限制而非代码缺陷。
 
 ---
 
@@ -112,7 +113,7 @@
 
 | 维度 | 2.0 | 3.0 | 变更性质 |
 |---|---|---|---|
-| 请求入口 | 9 个业务路由、45 个接口 | 11 个路由、47 个接口，新增 `/api/assistant/chat` 与 `/api/ops/ask`、`/api/ops/raw` | 新增 |
+| 请求入口 | 9 个业务路由、45 个接口 | 11 个路由、48 个接口，新增 `/api/assistant/chat`、`/api/ops/ask`、`/api/ops/raw`、`/api/notifications/unread-count` | 新增 |
 | 智能编排 | 无（前端点按钮 → 后端规则执行） | LangGraph Supervisor 按自然语言意图路由至 2 个子 Agent | **新增** |
 | 业务能力实现位置 | 全部在 service 层 | **仍在 service 层**，LLM 只做理解与编排 | **不变**（关键原则） |
 | 运营统计 | 管理员手工翻列表 / 导 Excel 自算 | 语义层 + 指标口径 + 只读闸门，AI 助手对话内出表 | **新增** |
@@ -133,10 +134,10 @@
 | `auth` | `/api/auth` | 注册/登录/角色切换/改密/找回密码，签发 HMAC token | — |
 | `orders` | `/api/orders` | 订单 CRUD、批量导入、状态流转（自动生成轨迹节点），按角色过滤 | — |
 | `tracking` | `/api/tracking` | 轨迹节点录入与查询（6 节点全链路） | — |
-| `photos` | `/api/photos` | 照片上传 + PIL/numpy 质量审核 + 可选 OCR 文字识别 | — |
+| `photos` | `/api/photos` | 节点照片上传（仅 admin/rider、节点必选）+ PIL/numpy 质量审核 + 可选 OCR/图像标签识别，三态审核结论 | **3.2 升级：鉴权收口 + 节点必选 + 软审核** |
 | `anomalies` | `/api/anomalies` | 异常上报 → 定位 → 核查 → 补偿 → 闭环，含超时扫描 | — |
 | `dispatch` | `/api/dispatch` | 车次规划 / 路线 / 人力分配 | — |
-| `notifications` | `/api/notifications` | 通知历史、已读、删除（DB 持久化，跨设备同步） | — |
+| `notifications` | `/api/notifications` | 通知历史、已读、删除、全量未读数（DB 持久化，跨设备同步） | **3.2 新增 `/unread-count`** |
 | `admin` | `/api/admin` | 管理员专属：人员管理、重置密码、解绑角色、关联订单 | — |
 | `balance` | `/api/balance` | 虚拟余额流水查询 / 充值 | — |
 | **`assistant`** | **`/api/assistant`** | **自然语言聊天入口，内部走 LangGraph Supervisor** | **3.0 新增** |
@@ -159,29 +160,31 @@
 | POST | `/api/ops/ask` | `{question: str}` | 自然语言取数，返回 `{sql, columns, column_labels, rows, row_count, summary, overview, intent, elapsed_ms}`；范围外问题返回 400 并给出可问方向 |
 | POST | `/api/ops/raw` | `{sql: str}` | 直接执行 SQL，经只读闸门校验；违规返回 400 |
 
-### 2.2 服务模块（`app/services/`，15 个）
+### 2.2 服务模块（`app/services/`，17 个）
 
 | 模块 | 职责 | 关键依赖 |
 |---|---|---|
 | `auth_service` | 密码 PBKDF2 哈希、token 签发/校验、一人多角色密码唯一性校验、内置管理员初始化 | `app.security` |
 | `order_service` | 订单创建/批量导入/查询、状态机单调前进（只前进不倒退）、状态流转自动生成轨迹节点 | `risk_service` |
 | `tracking_service` | 轨迹节点写入与查询、订单完整日志（轨迹 + 异常）拼装 | SQLAlchemy |
-| `image_audit` | 四项图像指标计算 + 审核判定 + 华为云 OCR 调用与降级 | PIL, numpy, `app.huawei` |
+| `image_audit` | 四项图像指标计算 + 三态审核判定（passed/pending/rejected）+ 华为云 OCR 调用与降级 | PIL, numpy, `app.huawei` |
+| `vision_service` | 图片内容理解主备链路：主 MiniMax-M3.1-Flash 多模态、备本地 moondream，均失败降级 unverified | requests |
 | `anomaly_service` | 异常上报/定位/核查留痕/超时自动补偿/闭环解决/关联联系人 | `balance_service`, `notification_service` |
 | `dispatch_service` | 楼栋聚合、车次装箱、贪心 TSP 路线、楼下人力分配 | `amap_client` |
 | `amap_client` | 高德地理编码 + 步行路径规划 + polyline 解码 + haversine 降级 | requests |
 | `balance_service` | 虚拟余额充值/补偿/退款/消费与流水 | SQLAlchemy |
 | `notification_service` | 通知落库 + Redis 推送 + 定向可见性 + 已读/删除状态 | `app.redis_client` |
-| `risk_service` | 规则化配送风险打分（停留时长 / 超时 / 异常信号），输出可解释原因 | SQLAlchemy |
+| `risk_service` | 规则化配送风险打分（停留时长 / 超时 / 异常信号 / 照片审核加权），输出可解释原因 | SQLAlchemy |
+| `risk_monitor_service` | 高风险订单检查与管理员定向预警（notifications 持久化查重，同一订单只提醒一次） | `risk_service`, `notification_service` |
 | `email_service` | SMTP 发送验证码（QQ 邮箱 465 SSL） | smtplib |
 | `admin_service` | 人员列表/详情/重置密码/解绑角色/关联订单轨迹 | SQLAlchemy |
 | `ops_semantic` | 语义层：表/字段中文名、枚举全集、指标口径、结果列名映射、结论文案生成 | 无（纯数据定义） |
 | `ops_query_service` | 自然语言意图匹配 → 取 SQL → 过闸门 → 只读执行 → 结果整形（含 summary/overview） | `ops_sql_guard`, `ops_semantic` |
 | `ops_sql_guard` | 只读闸门：语句类型、关键字、注释、表白名单、强制 LIMIT | 无 |
 
-### 2.3 智能体层（`app/agents/`，3.0 新增，13 个 Python 文件）
+### 2.3 智能体层（`app/agents/`，3.0 新增，15 个 Python 文件）
 
-其中 10 个为实现文件，3 个为包初始化文件（`__init__.py`）。
+其中 12 个为实现文件，3 个为包初始化文件（`__init__.py`）。
 
 | 文件 | 职责 | 关键设计 |
 |---|---|---|
@@ -190,6 +193,8 @@
 | `agents/ops_agent.py` | 运营分析子 Agent（ReAct 循环） | 调 `ask_ops_metrics` 取结构化表格；LLM 不可用时降级为直接调服务层，保证一定有结果 |
 | `tools/anomaly_tools.py` | 3 个工具：`query_order_log` / `report_anomaly` / `list_my_anomalies` | 工具内部复用 2.0 service 与权限模型 |
 | `tools/notification_tools.py` | 1 个工具：`send_notification` | 权限矩阵由代码强制，非由 prompt 约束 |
+| `tools/risk_tools.py` | 2 个工具：`list_high_risk_orders` / `scan_risk_and_alert` | 仅管理员可用；预警由确定性规则触发并持久化查重，不由 LLM 决定 |
+| `tools/tracking_tools.py` | 4 个工具：`get_order_tracking` / `advance_order_status` / `add_tracking_note` / `get_node_photos` | 推进/补录仅骑手本人订单或管理员；推进受自动审批开关控制 |
 | `tools/ops_tools.py` | 1 个工具：`ask_ops_metrics` | 非管理员直接返回「仅管理员可用」；工具只调服务层，不生成 SQL |
 | `llm.py` | 模型工厂：`get_llm(temperature=0.1)` | MiniMax 经 OpenAI 兼容端点接入 LangChain |
 | `context.py` | `contextvars` 传递 db session 与当前登录身份 | 工具在 LLM 调用链中仍能拿到身份 |
@@ -481,15 +486,16 @@ POST /api/assistant/chat   {message, thread_id}
 | `next` | `Literal["anomaly_agent", "ops_agent", "FINISH"]` | 只允许三个取值 |
 | `reply` | `str` | 给用户看的一句话中文回复 |
 
-**关键词兜底表**（两张表，共 64 个词）：
+**关键词兜底表**（两张表，共 67 个词）：
 
 **运营统计**（`OPS_KEYWORDS`，23 个，优先匹配）：
 
 `超时 / 迟到 / 未按时 / 按楼栋 / 各楼栋 / 哪个楼栋 / 楼栋分布 / 订单量 / 单量 / 订单数量 / 订单总数 / 多少单 / 异常类型 / 异常分布 / 异常状态 / 异常处理进度 / 订单状态 / 状态分布 / 占比 / 统计 / 汇总 / 排名 / 趋势`
 
-**异常与通知**（`ANOMALY_KEYWORDS`，41 个）：
+**异常、通知与风险**（`ANOMALY_KEYWORDS`，44 个）：
 
 - 异常类：`丢失 / 丢单 / 丢了 / 丢件 / 不见 / 没收到 / 未收到 / 没有收到 / 没送到 / 未送达 / 没送达 / 未送到 / 没送 / 未送 / 送错 / 送错楼 / 送错楼栋 / 异常 / 投诉 / 餐品 / 洒了 / 餐洒 / 凉了 / 漏餐 / 错餐 / 缺餐 / 坏掉`
+- 风险监管类：`风险 / 高风险 / 预警`
 - 通知类：`通知 / 发消息 / 发个消息 / 发信息 / 联系管理员 / 联系骑手 / 联系学生 / 告诉管理员 / 转告 / 催一下 / 催单 / 催个单 / 发个通知 / 留言`
 
 **防打转机制**：supervisor 入口检查 `state.routed` 或「本轮已有 AI 回复」→ 直接 `FINISH`。多轮对话中每轮请求入口把 `routed` 重置为 `False`，保证第二轮能重新路由。
@@ -596,16 +602,24 @@ anomaly_agent（ReAct 循环，create_react_agent）
 每个节点：时间戳 + 经纬度 + 配送员；状态流转自动生成节点，状态只前进不倒退
 ```
 
-**② 照片审核流程**
+**② 节点照片上传与三态审核流程（3.2 升级）**
 
 ```
-上传照片 → PIL + numpy 计算四项指标
-    ├─ 平均亮度 < 30      → 拒收（黑图）
-    ├─ 拉普拉斯方差 < 60  → 拒收（模糊）
-    ├─ 颜色熵 > 7.0       → 拒收（花图/噪声）
-    ├─（可选）华为云 OCR：不含外卖单号 → 拒收；不含寝室号 → 拒收
-    └─ 全部通过 → audit_status = passed（同时触发通知）
-OCR 调用异常 → 自动回退为纯质量审核，不阻断主流程
+仅 admin/rider 可上传（未登录 401 / 学生 403 / 骑手越权他人订单 403）
+必须指定配送节点且节点须属于该订单（否则 400）
+    │
+    ▼
+上传照片（始终保存，不阻断）→ PIL + numpy 计算四项指标
+    ├─ 平均亮度 < 30 / 拉普拉斯方差 < 60 / 颜色熵 > 7.0
+    │      → audit_status = rejected（质量不通过，已保存）
+    ├─（可选）华为云 OCR：缺外卖单号或寝室号
+    │      → audit_status = pending（待人工复核，已保存，不再拒收）
+    ├─（可选）华为云图像标签：画面清晰但未识别到外卖内容
+    │      → audit_status = pending（待人工复核）
+    └─ 质量正常且核验通过 → audit_status = passed
+OCR / 图像标签未配置或调用异常 → 降级为 unverified，不视为识别失败、不加风险分
+上传落库后 → risk_monitor_service 检查订单风险
+    └─ 风险分 ≥ 60（高）→ 定向通知管理员（同一订单持久化查重，只提醒一次）
 ```
 
 **③ 异常补偿闭环**
@@ -651,7 +665,7 @@ OCR 调用异常 → 自动回退为纯质量审核，不阻断主流程
 | 云数据库 | 华为云 RDS MySQL（pymysql / psycopg2 二选一） | 托管、内网访问 |
 | 云 AI | 华为云 OCR | 通用文字识别校验单号/寝室号 |
 | 容器化 | Docker（python:3.13-slim）+ systemd | 镜像可移植 + 守护进程 |
-| 测试 | pytest | 147 项用例 |
+| 测试 | pytest | 154 项用例 |
 
 **为什么用 LangGraph 而不是裸 LangChain AgentExecutor**：需要「主调度 → 子 Agent → 回主调度 → 收尾」的可控多跳结构、每轮重置路由状态、以及按 `thread_id` 隔离的多轮记忆，这三点用状态图实现比 AgentExecutor 直接。
 
@@ -756,14 +770,14 @@ curl -s http://127.0.0.1:8000/api/meta
 
 | 指标 | 数值 | 口径 |
 |---|---|---|
-| 后端规模 | 52 个 Python 文件 / 5056 行 | `app/` |
-| 自动化测试 | **147 项可收集**；受限环境下实测 139 项通过，`test_api.py` 8 项因环境禁用本地 socket 无法启动 TestClient | `pytest --collect-only` / `pytest -q` |
+| 后端规模 | 56 个 Python 文件 / 5705 行 | `app/` |
+| 自动化测试 | **154 项**；本地开发环境实测全绿（5.08s） | `pytest -q` |
 | 路由模块 | 11 个 | `app/routers/` |
-| 业务接口 | 47 个（另加 `/api/meta`、`/health`） | 见附录 A |
-| 服务模块 | 15 个 | `app/services/` |
+| 业务接口 | 48 个（另加 `/api/meta`、`/health`） | 见附录 A |
+| 服务模块 | 17 个 | `app/services/` |
 | 数据表 | 12 张 | SQLAlchemy ORM |
 | 前端 Tab | 13 个定义，按角色过滤可见 | `frontend/index.html` |
-| Agent 工具 | 5 个 | 3 异常类 + 1 通知类 + 1 运营类 |
+| Agent 工具 | 11 个 | 3 异常类 + 1 通知类 + 1 运营类 + 2 风险监管类 + 4 轨迹操作类 |
 | 运营可答指标 | 5 类 | `ops_query_service.QUESTION_PATTERNS` |
 | 路由降级层数 | 3 级（function calling → JSON 文本 → 关键词） | `app/agents/graph.py` |
 | 会话隔离维度 | 2 维（user_id × role） | `resolve_thread_id` |
@@ -777,7 +791,12 @@ curl -s http://127.0.0.1:8000/api/meta
 | 轨迹节点 | 6 节点全链路（时间戳 + 经纬度 + 配送员） | `constants.NODE_TYPES` |
 | 单车装载 | 40 单/车 | `VEHICLE_CAPACITY` |
 | 人力分配 | 人均 30 单 | `COURIER_CAPACITY` |
-| 照片审核阈值 | 亮度 < 30 拒收；拉普拉斯方差 < 60 拒收；颜色熵 > 7.0 拒收 | `image_audit.audit_image` |
+| 照片审核阈值 | 亮度 < 30 / 拉普拉斯方差 < 60 / 颜色熵 > 7.0 → 质量不通过；OCR 缺字 → 待复核（不拒收） | `image_audit.audit_image` |
+| 图片风险权重 | 黑图 +60 / 花图 +30 / 模糊 +20 / 清晰但缺单号或未见外卖 +10 / 齐全 +0；同节点取最新、跨节点取最高 | `risk_service.photo_risk_weight` |
+| 高风险预警 | 风险分 ≥ 60 定向通知管理员，同一订单只提醒一次（持久化查重） | `risk_monitor_service` |
+| 图片内容理解 | 主 MiniMax-M3.1-Flash 多模态、备本地 moondream，实测演示图正确判为无外卖；均失败降级 unverified | `vision_service` |
+| 自动审批开关 | 关=Agent 推进前给确认提示；开=自动推进；仅骑手本人订单/admin 可推进 | `tracking_tools.advance_order_status` + 前端开关 |
+| 运营图表 | 分布/占比类出饼图、数量对比类出条形图（ECharts），配一句话结论，明细表可折叠 | `ops_query_service.build_chart` |
 | 颜色熵区分度 | 噪声 14.6 vs 正常 1.3（> 10 倍） | 实测样本 |
 | 异常状态机 | 5 态 | pending → investigating → located → compensated → resolved |
 | 异常类型 | 2 类 | lost / not_delivered |
@@ -822,7 +841,7 @@ campus_delivery/
 │   ├── test_ops_router.py               8 项
 │   ├── test_ops_auth.py                 7 项
 │   ├── test_assistant_sessions.py       13 项
-│   └── test_api.py                       8 项
+│   └── test_api.py                       16 项
 ├── tools/
 │   ├── selfcheck.py                     五道闸门自检（语法/路由基线/表/敏感信息/SQL）
 │   ├── project_baseline.json            路由与表清单基线
@@ -849,11 +868,12 @@ campus_delivery/
 | **业务子 Agent 数量** | 已有 `anomaly_agent` 与 `ops_agent` 两个真实业务子 Agent；`supervisor` 与 `finalize` 是编排节点 | 订单分拣、路径规划仍是确定性算法 + 前端按钮调用，未接入自然语言入口 | 新增分拣/调度 Agent 时沿用现有 tools + context 模式 |
 | **运营统计覆盖面** | 只支持 5 类指标；范围外问题明确拒答并给出可问方向，不接 LLM 自由生成 SQL | 管理员问超出 5 类的问题时需要换一种问法或联系管理员 | 按需扩充 `QUESTION_PATTERNS`；LLM 兜底作为下一步评估项 |
 | **checkpoint 持久化** | `MemorySaver`，进程内多轮记忆，**重启即丢** | 服务器重启后对话上下文不保留 | 换 `langgraph.checkpoint.redis.RedisSaver`（DCS），无需改表 |
-| **OCR 校验** | 由 `HW_OCR_ENABLED` 控制，**可选挂载**；未启用时只做黑/花/模糊判定 | 默认部署下照片只验质量，不验单号/寝室号 | 生产开启并做好超时与降级监控 |
+| **OCR 校验** | 由 `HW_OCR_ENABLED` 控制，**可选挂载**；缺单号/寝室号已改为待复核（pending），不再拒收 | 未启用时文字项为 unverified，不加风险分 | 生产开启并做好超时与降级监控 |
+| **图片内容理解** | 由 `VISION_ENABLED` 控制；主 MiniMax-M3.1-Flash 多模态（实测可用）、备本地 moondream（实测可用） | 均未配置或失败时 `has_food` 为 unverified，不伪造识别结果、不加风险分 | 真实外卖照片的识别准确率需用真实样本验收 |
 | **高德 Key** | 未配置时降级为 haversine 直线距离 | 路线不再是真实路网，路线图上会出现直线段 | 生产配置 `AMAP_KEY` |
 | **通知渠道** | `app_push` 为主要通道，落库 + Redis 推送；短信/站内为枚举预留 | 未真正对接短信网关 | 需要时再接 |
 | **邮箱验证码** | SMTP 直连 QQ 邮箱 | 依赖单账号配额 | 生产建议换邮件服务 |
-| **API 测试运行环境** | `test_api.py` 依赖 `starlette.TestClient`，需本地 socket 支持 | 禁用本地 socket 的环境中 8 项无法启动 TestClient（`WinError 10051`） | CI 与开发机放开本地回环端口即可，与业务代码无关 |
+| **API 测试运行环境** | `test_api.py` 依赖 `starlette.TestClient`，需本地 socket 支持 | 禁用本地 socket 的环境中 16 项无法启动 TestClient（`WinError 10051`） | CI 与开发机放开本地回环端口即可，与业务代码无关 |
 
 ### 10.2 版本状态
 
@@ -905,6 +925,7 @@ campus_delivery/
 | POST | `/api/notifications/subscribe` | 订阅通知 |
 | GET | `/api/notifications/subscriptions` | 订阅列表 |
 | GET | `/api/notifications/history` | 可见通知历史（按身份过滤） |
+| **GET** | **`/api/notifications/unread-count`** | **★ 3.2：当前用户全量未读数（不受 history limit 截断）** |
 | POST | `/api/notifications/{id}/read` | 标记已读 |
 | POST | `/api/notifications/read-all` | 全部已读 |
 | DELETE | `/api/notifications/{id}` | 删除（仅自己可见状态） |
@@ -932,7 +953,13 @@ campus_delivery/
 | `list_my_anomalies` | 无 | JSON 数组：本人上报的异常 | 已登录 |
 | `send_notification` | `target: str`, `title: str`, `content: str`, `order_no: str = ""` | JSON：通知 id / 目标 / 是否发送 | 目标合法；定向用户仅 admin；`order_no` 需有权 |
 | `ask_ops_metrics` | `question: str` | JSON：`summary` / `intent` / `columns` / `column_labels` / `rows` / `overview`；失败返回 `error` | 当前身份必须是 admin；问题命中 5 类指标之一 |
+| `list_high_risk_orders` | 无 | JSON：高风险订单数 + 每单订单号/风险分/原因 | 当前身份必须是 admin |
+| `scan_risk_and_alert` | 无 | JSON：扫描数 / 高风险数 / 新提醒数 / 高风险清单 | 当前身份必须是 admin；预警走持久化查重，不由 LLM 决定 |
+| `get_order_tracking` | `order_no: str` | JSON：订单 + 轨迹节点（含照片地址/审核结论）+ 异常记录 | 按订单权限模型 |
+| `advance_order_status` | `order_no: str`, `note: str = ""` | JSON：`requires_confirmation`（未开自动审批）或 `executed` + 新状态 | 骑手本人订单 / admin；自动审批开启才真正推进 |
+| `add_tracking_note` | `order_no: str`, `node_type: str`, `note: str` | JSON：是否更新 + 节点 + 备注 | 骑手本人订单 / admin |
+| `get_node_photos` | `order_no: str` | JSON：照片数 + 每张照片的图片地址/审核状态 | 按订单权限模型 |
 
 ---
 
-> 文档版本 v3.1（2026-10-28）　编制依据：`campus_delivery` 工作区代码实测统计　关联仓库：`https://github.com/yyxz0611/campus_delivery`
+> 文档版本 v3.3（2026-11-29）　编制依据：`campus_delivery` 工作区代码实测统计　关联仓库：`https://github.com/yyxz0611/campus_delivery`

@@ -46,6 +46,7 @@ def ask_ops_metrics(question: str) -> str:
             "column_labels": result.get("column_labels", []),
             "rows": result.get("rows", []),
             "overview": result.get("overview", {}),
+            "chart": result.get("chart"),
         },
         ensure_ascii=False,
     )

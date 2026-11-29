@@ -30,6 +30,8 @@ FALLBACK_REPLY = "抱歉，我暂时无法处理这个问题。请问您是遇�
 class ChatRequest(BaseModel):
     message: str
     thread_id: str = "default"
+    image_base64: str | None = None
+    auto_approve: bool = False
 
 
 class ChatResponse(BaseModel):
@@ -80,11 +82,21 @@ def chat(payload: ChatRequest, x_auth_token: str | None = Header(None), db: Sess
         raise HTTPException(503, "AI 助手未配置，请先设置 MINIMAX_API_KEY")
 
     thread_id = resolve_thread_id(current, payload.thread_id)
-    tokens = set_context(db, current)
+    tokens = set_context(db, current, payload.auto_approve)
     try:
+        message_text = payload.message
+        if payload.image_base64:
+            from ..services import vision_service
+
+            vision = vision_service.analyze_food(payload.image_base64)
+            vision_note = (
+                f"【用户上传了一张图片】视觉识别结果：是否有外卖内容={vision['has_food']}，"
+                f"识别来源={vision['source']}，详情={vision.get('detail', '')}。"
+            )
+            message_text = vision_note + "\n" + (payload.message or "请根据图片内容和订单情况判断该如何处理")
         result = get_graph().invoke(
             {
-                "messages": [("user", payload.message)],
+                "messages": [("user", message_text)],
                 # 每轮重置路由状态，保证多轮对话中每轮都能重新路由
                 "next": "FINISH",
                 "reply": "",

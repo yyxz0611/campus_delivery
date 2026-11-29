@@ -105,3 +105,7 @@ def style_css():
 @app.get("/vue.global.prod.js", include_in_schema=False)
 def vue_js():
     return FileResponse(str(settings.frontend_dir / "vue.global.prod.js"), media_type="application/javascript")
+
+@app.get("/echarts.min.js", include_in_schema=False)
+def echarts_js():
+    return FileResponse(str(settings.frontend_dir / "echarts.min.js"), media_type="application/javascript")
