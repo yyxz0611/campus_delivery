@@ -89,7 +89,7 @@ class OrderCreate(BaseModel):
     vendor_name: str
     vendor_phone: str = ""
     food_items: str = ""
-    source: str = "manual"  # manual 手动录入 / ocr 自动识别
+    source: str = "manual"  # 统一手动录入（OCR 自动录入已不在规划内）
     longitude: Optional[float] = None
     latitude: Optional[float] = None
     expected_delivery_at: Optional[datetime] = None

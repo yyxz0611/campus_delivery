@@ -206,6 +206,7 @@ class Notification(Base):
     content: Mapped[str] = mapped_column(Text, default="")
     target_role: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     target_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(32), default="system", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
 
 

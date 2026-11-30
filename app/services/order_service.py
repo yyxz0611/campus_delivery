@@ -8,11 +8,15 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..constants import ORDER_STATUS_FLOW, STATUS_TO_NODE
+from .building_service import normalize_building, same_building
 from .risk_service import assess_risk
 
 
 def create_order(db: Session, payload: schemas.OrderCreate, rider_user_id: int | None = None) -> models.Order:
     data = payload.model_dump()
+    data["dorm_building"] = normalize_building(data.get("dorm_building"))
+    # 订单来源统一为手动录入（OCR 自动录入已不在规划内，图片只用于轨迹留痕与质量审核）
+    data["source"] = "manual"
     if rider_user_id is not None:
         data["rider_user_id"] = rider_user_id
     order = models.Order(**data)
@@ -26,6 +30,8 @@ def batch_create(db: Session, payloads: list[schemas.OrderCreate], rider_user_id
     orders = []
     for p in payloads:
         data = p.model_dump()
+        data["dorm_building"] = normalize_building(data.get("dorm_building"))
+        data["source"] = "manual"
         if rider_user_id is not None:
             data["rider_user_id"] = rider_user_id
         orders.append(models.Order(**data))
@@ -64,10 +70,11 @@ def list_orders(db: Session, status: str | None = None, keyword: str | None = No
             user = db.get(models.User, uid)
             if user and user.dorm_building and user.dorm_room and user.name:
                 stmt = stmt.where(
-                    models.Order.dorm_building == user.dorm_building,
                     models.Order.dorm_room == user.dorm_room,
                     models.Order.customer_name == user.name,
                 )
+                rows = list(db.scalars(stmt).all())
+                return [o for o in rows if same_building(o.dorm_building, user.dorm_building)]
             else:
                 return []
     return list(db.scalars(stmt).all())

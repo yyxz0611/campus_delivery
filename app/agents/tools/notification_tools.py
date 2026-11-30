@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from ... import models
 from ...services import notification_service, order_service
+from ...services.building_service import same_building
 from ..context import get_current_user, get_db
 
 ROLES = ("admin", "rider", "student")
@@ -114,7 +115,7 @@ def _can_access_order(db, order: models.Order, current: tuple[int, str] | None) 
         if user is None:
             return False
         return (
-            user.dorm_building == order.dorm_building
+            same_building(user.dorm_building, order.dorm_building)
             and user.dorm_room == order.dorm_room
             and user.name == order.customer_name
         )

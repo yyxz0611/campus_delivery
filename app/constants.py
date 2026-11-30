@@ -60,4 +60,19 @@ STATUS_TO_NODE = {
 # 需要拍照上传的关键节点
 PHOTO_REQUIRED_NODES = {"external_handover", "dorm_delivery"}
 
+# 照片审核结论文案：正文用状态标签，标题用完整标题（避免「照片审核审核不通过」重复）
+PHOTO_AUDIT_STATUS_LABELS = {"passed": "通过", "pending": "待人工复核", "rejected": "审核不通过"}
+PHOTO_AUDIT_TITLE_LABELS = {"passed": "照片审核通过", "pending": "照片审核待复核", "rejected": "照片审核不通过"}
+
 CHANNELS = {"app_push": "APP推送", "sms": "短信", "inapp": "站内消息"}
+# 通知事件类型：用于按业务维度做可见性与文案区分
+NOTIFICATION_EVENTS = {
+    "order_created": "订单录入",
+    "order_progress": "配送进度",
+    "photo_audit": "照片审核",
+    "anomaly_report": "异常上报",
+    "anomaly_handling": "异常处理",
+    "compensation": "补偿发放",
+    "risk_alert": "风险预警",
+    "system": "系统消息",
+}

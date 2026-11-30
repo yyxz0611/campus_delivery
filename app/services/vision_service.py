@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 import requests
 
@@ -34,17 +35,28 @@ def analyze_food(image_base64: str) -> dict:
 
 
 def _parse_yes_no(text: str) -> bool | None:
+    """从模型回答里判定 yes/no。
+
+    注意：MiniMax-M3.1-Flash 是推理型模型，回答可能先给出 reasoning_content，
+    其中会出现「answer only yes or no」这类元讨论，不能简单用 in 判定，
+    否则会把讨论里的 yes 误当成结论。
+    """
     t = (text or "").strip().lower()
     if not t:
         return None
-    if t.startswith("yes") or t.startswith("是"):
+    m = re.search(r"answer\s*(?:is|:)\s*\**\s*(yes|no)\b", t)
+    if m:
+        return m.group(1) == "yes"
+    m = re.search(r"(?:答案是|答案为|结论是)\s*\**\s*(没有|有|否|是)", t)
+    if m:
+        return m.group(1) in ("有", "是")
+    if t.startswith(("yes", "是")):
         return True
-    if t.startswith("no") or t.startswith("否"):
+    if t.startswith(("no", "否")):
         return False
-    if "yes" in t:
-        return True
-    if "no" in t:
-        return False
+    tail = re.findall(r"\b(yes|no)\b", t[-200:])
+    if tail:
+        return tail[-1] == "yes"
     return None
 
 
@@ -67,24 +79,31 @@ def _minimax_vision(image_base64: str) -> dict | None:
                     ],
                 }
             ],
-            "max_tokens": 50,
+            "max_tokens": 512,
             "temperature": 0,
         }
         resp = requests.post(
             url,
             json=payload,
             headers={"Authorization": f"Bearer {settings.minimax_api_key}"},
-            timeout=30,
+            timeout=60,
         )
         if resp.status_code != 200:
             logger.warning("MiniMax 视觉调用失败: %s", resp.status_code)
             return None
         data = resp.json()
-        text = data["choices"][0]["message"]["content"]
+        message = data["choices"][0].get("message", {})
+        text = (message.get("content") or "").strip()
+        origin = "content"
+        if not text:
+            text = (message.get("reasoning_content") or "").strip()
+            origin = "reasoning_content"
+        if not text:
+            return None
         answer = _parse_yes_no(text)
         if answer is None:
             return None
-        return {"has_food": answer, "source": "minimax", "detail": text[:100]}
+        return {"has_food": answer, "source": "minimax", "detail": f"[{origin}] {text[:100]}"}
     except Exception as exc:  # noqa: BLE001
         logger.warning("MiniMax 视觉异常: %s", exc)
         return None

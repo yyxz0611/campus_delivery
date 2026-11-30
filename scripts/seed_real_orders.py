@@ -17,7 +17,7 @@ sys.path.insert(0, str(BASE))
 
 from app.database import Base, engine, SessionLocal  # noqa: E402
 from app import models  # noqa: E402
-from app.services.dispatch_service import CAMPUS_BUILDINGS, GATES  # noqa: E402
+from app.services.dispatch_service import GATES, _coords as building_coords  # noqa: E402
 
 ORDER_STATUS_FLOW = ["pending", "picked", "handover", "in_campus", "arrived_site", "dorm_delivery", "delivered"]
 STATUS_TO_NODE = {
@@ -33,21 +33,21 @@ VEHICLES = ["川A·EV001", "川A·EV002"]
 
 
 def _gate_for(building: str) -> tuple[str, list[float]]:
-    """返回该楼栋就近的大门（校外交接点）。"""
-    b = CAMPUS_BUILDINGS[building]
+    """返回该楼栋就近的大门（校外交接点）；楼栋名经归一后查真实坐标。"""
+    b = building_coords(building)
     return min(GATES.items(), key=lambda kv: (kv[1][0] - b[0]) ** 2 + (kv[1][1] - b[1]) ** 2)
 
 
 def _node_coords(building: str, node_type: str) -> list[float]:
-    """节点坐标：校外交接用大门坐标，校内节点用楼栋坐标。"""
+    """节点坐标：校外交接用大门坐标，校内节点用楼栋坐标（均经归一查表）。"""
     if node_type in ("pickup", "external_handover"):
         return _gate_for(building)[1]
-    return CAMPUS_BUILDINGS[building]
+    return building_coords(building)
 
 
 def make_order(i: int, status: str, source: str, name: str, dorm: str, room: str, vendor: str, food: str) -> models.Order:
     base = datetime.now()
-    lon, lat = CAMPUS_BUILDINGS[dorm]
+    lon, lat = building_coords(dorm)
     return models.Order(
         order_no=f"REAL{datetime.now():%m%d%H%M}{i:03d}",
         customer_name=name,

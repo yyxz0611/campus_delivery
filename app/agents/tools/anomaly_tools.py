@@ -12,6 +12,7 @@ from langchain_core.tools import tool
 
 from ... import models, schemas
 from ...services import anomaly_service, order_service, tracking_service
+from ...services.building_service import same_building
 from ..context import get_current_user, get_db
 
 
@@ -29,7 +30,7 @@ def _can_access_order(db, order: models.Order, current: tuple[int, str] | None) 
         if user is None:
             return False
         return (
-            user.dorm_building == order.dorm_building
+            same_building(user.dorm_building, order.dorm_building)
             and user.dorm_room == order.dorm_room
             and user.name == order.customer_name
         )

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..redis_client import redis_client
 from . import email_service
+from .building_service import normalize_building
 
 VALID_ROLES = {"admin", "rider", "student"}
 SIGNUP_ROLES = {"rider", "student"}
@@ -228,7 +229,7 @@ def update_profile(db: Session, phone: str, role: str, password: str, name: str 
         user.email = new_email
 
     if dorm_building is not None:
-        user.dorm_building = dorm_building.strip()
+        user.dorm_building = normalize_building(dorm_building)
     if dorm_room is not None:
         user.dorm_room = dorm_room.strip()
 

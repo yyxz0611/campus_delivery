@@ -10,6 +10,7 @@ from .. import models, schemas
 from ..config import settings
 from ..constants import ANOMALY_STATUS, ANOMALY_TYPES, NODE_LABELS, NODE_TYPES, ORDER_LABELS
 from . import notification_service, tracking_service
+from .building_service import same_building
 
 
 def report_anomaly(
@@ -46,8 +47,22 @@ def report_anomaly(
     db.commit()
     db.refresh(anomaly)
 
-    notification_service.notify(
-        db, order.id, "异常上报", f"订单 {order.order_no} 已被上报异常（上报人：{reporter or '用餐人'}），等待相关负责人核查", target_role="admin"
+    notification_service.notify_for_order(
+        db,
+        order,
+        "异常上报",
+        f"订单 {order.order_no} 已被上报异常（上报人：{reporter or '用餐人'}），等待相关负责人核查",
+        event_type="anomaly_report",
+        variants={
+            "admin": (
+                "异常上报",
+                f"订单 {order.order_no}（学生 {order.customer_name}）已被上报异常（上报人：{reporter or '用餐人'}），等待相关负责人核查",
+            ),
+            "student": (
+                "异常上报",
+                f"你的订单 {order.order_no} 已上报异常（{reporter or '用餐人'}反馈），平台正在核查，请留意后续通知",
+            ),
+        },
     )
     return anomaly
 
@@ -104,7 +119,20 @@ def add_handle_log(db: Session, anomaly_id: int, action: str, operator: str, det
         if action == "联系骑手":
             notification_service.notify_for_rider(db, order, "联系骑手", detail or f"订单 {order.order_no} 异常需核实")
         elif action == "反馈学生":
-            notification_service.notify_for_order(db, order, "处理反馈", detail or f"订单 {order.order_no} 异常处理结果已反馈")
+            notification_service.notify_for_order(
+                db,
+                order,
+                "处理反馈",
+                detail or f"订单 {order.order_no} 异常处理结果已反馈",
+                event_type="anomaly_handling",
+                variants={
+                    "admin": (
+                        "处理反馈",
+                        f"订单 {order.order_no}（学生 {order.customer_name}）处理反馈：{detail or '异常处理结果已反馈'}",
+                    ),
+                    "student": ("处理反馈", f"你的订单 {order.order_no} 处理结果：{detail or '异常处理结果已反馈'}"),
+                },
+            )
     return anomaly
 
 
@@ -143,7 +171,18 @@ def compensate(db: Session, anomaly_id: int, amount: float | None = None) -> mod
             pass
 
     notification_service.notify_for_order(
-        db, order, "补偿通知", f"订单 {order.order_no} 处理超时，已补偿 {anomaly.compensation_amount} 元并退款"
+        db,
+        order,
+        "补偿通知",
+        f"订单 {order.order_no} 处理超时，已补偿 {anomaly.compensation_amount} 元并退款",
+        event_type="compensation",
+        variants={
+            "admin": (
+                "补偿通知",
+                f"订单 {order.order_no}（学生 {order.customer_name}）处理超时，已补偿 {anomaly.compensation_amount} 元并退款",
+            ),
+            "student": ("补偿通知", f"你的订单 {order.order_no} 已补偿 {anomaly.compensation_amount} 元并退款"),
+        },
     )
     return anomaly
 
@@ -163,7 +202,18 @@ def resolve(db: Session, anomaly_id: int, resolution: str = "") -> models.Anomal
     order = db.get(models.Order, anomaly.order_id)
     if order:
         notification_service.notify_for_order(
-            db, order, "异常已解决", anomaly.resolution or f"订单 {order.order_no} 异常已闭环解决"
+            db,
+            order,
+            "异常已解决",
+            anomaly.resolution or f"订单 {order.order_no} 异常已闭环解决",
+            event_type="anomaly_handling",
+            variants={
+                "admin": (
+                    "异常已解决",
+                    f"订单 {order.order_no}（学生 {order.customer_name}）异常已闭环解决：{anomaly.resolution or ''}",
+                ),
+                "student": ("异常已解决", f"你的订单 {order.order_no} 异常已解决：{anomaly.resolution or '已为你处理完成'}"),
+            },
         )
     return anomaly
 
@@ -210,12 +260,17 @@ def get_anomaly_contacts(db: Session, anomaly_id: int) -> dict | None:
 
     student = None
     if order.dorm_building and order.dorm_room and order.customer_name:
-        s = db.scalar(
-            select(models.User).where(
-                models.User.dorm_building == order.dorm_building,
-                models.User.dorm_room == order.dorm_room,
-                models.User.name == order.customer_name,
+        candidates = list(
+            db.scalars(
+                select(models.User).where(
+                    models.User.dorm_room == order.dorm_room,
+                    models.User.name == order.customer_name,
+                )
             )
+        )
+        s = next(
+            (u for u in candidates if same_building(u.dorm_building, order.dorm_building)),
+            None,
         )
         if s:
             student = {"id": s.id, "name": s.name, "phone": s.phone, "email": s.email or ""}

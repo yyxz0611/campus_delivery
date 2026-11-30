@@ -12,13 +12,37 @@ from ..services import notification_service
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
 
+def _require_login(x_auth_token: str | None) -> tuple[int, str]:
+    current = parse_token(x_auth_token)
+    if not current:
+        raise HTTPException(401, "未登录或登录已过期")
+    return current
+
+
+def _require_admin(x_auth_token: str | None) -> tuple[int, str]:
+    current = _require_login(x_auth_token)
+    if current[1] != "admin":
+        raise HTTPException(403, "仅管理员可访问该接口")
+    return current
+
+
 @router.post("/subscribe", response_model=schemas.SubscriptionOut)
-def subscribe(payload: schemas.SubscriptionCreate, db: Session = Depends(get_db)):
+def subscribe(
+    payload: schemas.SubscriptionCreate,
+    x_auth_token: str | None = Header(None),
+    db: Session = Depends(get_db),
+):
+    _require_login(x_auth_token)
     return notification_service.subscribe(db, payload.order_id, payload.channel, payload.contact)
 
 
 @router.get("/subscriptions")
-def subscriptions(order_id: int | None = None, db: Session = Depends(get_db)):
+def subscriptions(
+    order_id: int | None = None,
+    x_auth_token: str | None = Header(None),
+    db: Session = Depends(get_db),
+):
+    _require_login(x_auth_token)
     return [
         {
             "id": s.id,
@@ -35,9 +59,9 @@ def subscriptions(order_id: int | None = None, db: Session = Depends(get_db)):
 @router.get("/history")
 def history(limit: int = 50, x_auth_token: str | None = Header(None), db: Session = Depends(get_db)):
     current = parse_token(x_auth_token)
-    role = current[1] if current else None
-    user_id = current[0] if current else None
-    return notification_service.history(db, limit, role=role, user_id=user_id)
+    if not current:
+        raise HTTPException(401, "未登录")
+    return notification_service.history(db, limit, role=current[1], user_id=current[0])
 
 
 @router.get("/unread-count")
@@ -76,5 +100,10 @@ def delete_notification(notification_id: int, x_auth_token: str | None = Header(
 
 
 @router.post("/test")
-def test_notify(db: Session = Depends(get_db), order_id: int | None = None):
+def test_notify(
+    db: Session = Depends(get_db),
+    order_id: int | None = None,
+    x_auth_token: str | None = Header(None),
+):
+    _require_admin(x_auth_token)
     return notification_service.notify(db, order_id, "测试通知", "这是一条测试推送", "app_push")

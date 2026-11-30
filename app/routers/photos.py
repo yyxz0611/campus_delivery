@@ -5,19 +5,21 @@ import base64
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..auth_deps import require_role
+from ..constants import PHOTO_AUDIT_STATUS_LABELS, PHOTO_AUDIT_TITLE_LABELS
 from ..config import settings
 from ..database import get_db
-from ..services import image_audit, notification_service, risk_monitor_service
+from ..security import parse_token
+from ..services import image_audit, notification_service, order_access, risk_monitor_service
 
 router = APIRouter(prefix="/api/photos", tags=["photos"])
 
-STATUS_LABELS = {"passed": "通过", "pending": "待人工复核", "rejected": "审核不通过"}
+STATUS_LABELS = PHOTO_AUDIT_STATUS_LABELS
+TITLE_LABELS = PHOTO_AUDIT_TITLE_LABELS
 
 
 class PhotoUpload(BaseModel):
@@ -32,9 +34,14 @@ class PhotoUpload(BaseModel):
 @router.post("/upload")
 def upload_photo(
     payload: PhotoUpload,
+    x_auth_token: str | None = Header(None),
     db: Session = Depends(get_db),
-    current: tuple[int, str] = Depends(require_role("admin", "rider")),
 ):
+    current = parse_token(x_auth_token)
+    if not current:
+        raise HTTPException(401, "未登录或登录已过期")
+    if current[1] not in ("admin", "rider"):
+        raise HTTPException(403, "仅管理员与骑手可上传照片")
     user_id, role = current
     order = db.get(models.Order, payload.order_id)
     if order is None:
@@ -85,14 +92,16 @@ def upload_photo(
         f"照片审核{status_label}",
         f"订单 {order.order_no} 节点照片审核{status_label}{detail}",
         target_role="admin",
+        event_type="photo_audit",
     )
     if order.rider_user_id:
         notification_service.notify(
             db,
             order.id,
             f"照片审核{status_label}",
-            f"订单 {order.order_no} 节点照片审核{status_label}{detail}",
+            f"你负责的订单 {order.order_no} 节点照片审核{status_label}{detail}",
             target_user_id=order.rider_user_id,
+            event_type="photo_audit",
         )
 
     risk_monitor_service.check_order_risk(db, order)
@@ -110,10 +119,22 @@ def upload_photo(
 
 
 @router.get("/{photo_id}")
-def get_photo(photo_id: int, db: Session = Depends(get_db)):
+def get_photo(
+    photo_id: int,
+    x_auth_token: str | None = Header(None),
+    db: Session = Depends(get_db),
+):
+    current = parse_token(x_auth_token)
+    if not current:
+        raise HTTPException(401, "未登录或登录已过期")
+    if current[1] not in ("admin", "rider"):
+        raise HTTPException(403, "学生不能查看交接照片")
     photo = db.get(models.PhotoRecord, photo_id)
     if photo is None:
         raise HTTPException(404, "照片不存在")
+    order = db.get(models.Order, photo.order_id)
+    if order is None or not order_access.can_access_order(db, order, current):
+        raise HTTPException(403, "无权查看该照片")
     return {
         "id": photo.id,
         "order_id": photo.order_id,
