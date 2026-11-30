@@ -57,9 +57,9 @@ createApp({
 
       contactModal: { show: false, anomaly: null, contacts: null, kind: '', detail: '' },
 
-      dispatch: { plan: null, tripOrders: null },
+      dispatch: { plan: null, tripOrders: null, selectedTrip: 0 },
 
-      gps: { show: false, order: null, advance: false, longitude: '', latitude: '' },
+      gps: { show: false, order: null, advance: false, longitude: '', latitude: '', photoBase64: '', photoPreview: '', photoName: '', photoExt: 'png' },
 
 
       authed: false,
@@ -119,7 +119,7 @@ createApp({
       return tabs;
     },
     unreadCount() {
-      return this.notifications.filter(n => !n.is_read).length;
+      return this.unreadTotal;
     },
     currentRoleDesc() {
       const role = this.roles.find(r => r.id === this.currentRole);
@@ -135,6 +135,7 @@ createApp({
     this.loadAll();
     setInterval(() => this.refreshNotifications(), 5000);
     setInterval(() => { if (this.current === 'dispatch' && this.dispatch.plan) this.refreshRiders(); }, 10000);
+    setInterval(() => { if (this.current === 'dispatch') this.refreshDispatchPlan(); }, 12000);
     window.addEventListener('resize', this.resizeCharts);
   },
 
@@ -438,7 +439,8 @@ createApp({
     },
 
     async loadPeople() {
-      this.people.list = await this.api('GET', '/api/admin/users');
+      const list = await this.api('GET', '/api/admin/users');
+      this.people.list = Array.isArray(list) ? list : [];
     },
 
     filteredPeople() {
@@ -563,7 +565,8 @@ createApp({
     async loadMeta() { this.meta = await this.api('GET', '/api/meta'); },
 
     async loadStats() {
-      const orders = await this.api('GET', '/api/orders');
+      const raw = await this.api('GET', '/api/orders');
+      const orders = Array.isArray(raw) ? raw : [];
       const transitions = ['handover', 'in_campus', 'arrived_site', 'dorm_delivery'];
       this.stats = {
         total: orders.length,
@@ -577,12 +580,14 @@ createApp({
       const q = new URLSearchParams();
       if (this.orderFilter.status) q.set('status', this.orderFilter.status);
       if (this.orderFilter.keyword) q.set('keyword', this.orderFilter.keyword);
-      this.orders = await this.api('GET', '/api/orders?' + q.toString());
+      const r = await this.api('GET', '/api/orders?' + q.toString());
+      this.orders = Array.isArray(r) ? r : [];
       this.loadStats();
     },
 
     async refreshNotifications() {
-      this.notifications = await this.api('GET', '/api/notifications/history?limit=50');
+      const hist = await this.api('GET', '/api/notifications/history?limit=50');
+      this.notifications = Array.isArray(hist) ? hist : [];
       const r = await this.api('GET', '/api/notifications/unread-count');
       if (r && typeof r.count === 'number') this.unreadTotal = r.count;
     },
@@ -602,9 +607,12 @@ createApp({
     },
 
     async markAllRead() {
-      await this.api('POST', '/api/notifications/read-all');
+      const res = await this.api('POST', '/api/notifications/read-all');
+      if (res && res.detail) { alert('全部标记失败：' + res.detail); return; }
       this.notifications.forEach(n => { n.is_read = true; });
-      this.refreshNotifications();
+      await this.refreshNotifications();
+      const marked = res && typeof res.count === 'number' ? res.count : 0;
+      alert('已将 ' + marked + ' 条通知标记为已读');
     },
 
     async deleteNotification(n) {
@@ -673,7 +681,7 @@ createApp({
         dorm_room: String(501 + i),
         vendor_name: vendors[i % vendors.length],
         food_items: '示例餐品 #' + (i + 1),
-        source: 'ocr',
+        source: 'manual',
       }));
       await this.api('POST', '/api/orders/batch', { orders });
       this.loadOrders();
@@ -692,8 +700,33 @@ createApp({
       this.gps.advance = advance;
       this.gps.longitude = (o.longitude != null) ? o.longitude : '';
       this.gps.latitude = (o.latitude != null) ? o.latitude : '';
+      this.gps.photoBase64 = '';
+      this.gps.photoPreview = '';
+      this.gps.photoName = '';
+      this.gps.photoExt = 'png';
       this.gps.show = true;
       this.$nextTick(() => this.initGpsMap());
+    },
+
+    gpsPhotoPick(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.gps.photoBase64 = reader.result.split(',')[1] || '';
+        this.gps.photoPreview = reader.result;
+        this.gps.photoName = file.name;
+        const type = file.type || '';
+        this.gps.photoExt = type.includes('jpeg') ? 'jpg' : type.includes('webp') ? 'webp' : 'png';
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    },
+
+    gpsPhotoClear() {
+      this.gps.photoBase64 = '';
+      this.gps.photoPreview = '';
+      this.gps.photoName = '';
     },
 
     initGpsMap() {
@@ -736,6 +769,9 @@ createApp({
 
     gpsCancel() {
       this.gps.show = false;
+      this.gps.photoBase64 = '';
+      this.gps.photoPreview = '';
+      this.gps.photoName = '';
       if (this._gpsMap) { this._gpsMap.destroy(); this._gpsMap = null; this._gpsMarker = null; }
     },
 
@@ -756,9 +792,27 @@ createApp({
         body.status = o.status;
         body.location_only = true;
       }
-      await this.api('PATCH', `/api/orders/${o.id}/status`, body);
+      const res = await this.api('PATCH', `/api/orders/${o.id}/status`, body);
+      const photoBase64 = this.gps.photoBase64;
+      const photoExt = this.gps.photoExt;
       this.gpsCancel();
+      if (res && res.detail) { alert(res.detail); return; }
+      if (photoBase64) await this.uploadGpsPhoto(o.id, photoBase64, photoExt);
       this.loadOrders();
+    },
+
+    async uploadGpsPhoto(orderId, photoBase64, photoExt) {
+      const nodes = await this.api('GET', '/api/tracking/' + orderId);
+      if (!nodes || !nodes.length || nodes.detail) {
+        alert('照片未能关联到节点，请稍后在「照片审核」页上传');
+        return;
+      }
+      const nodeId = nodes[nodes.length - 1].id;
+      const res = await this.api('POST', '/api/photos/upload', {
+        order_id: orderId, node_id: nodeId, file_base64: photoBase64, file_ext: photoExt || 'png',
+      });
+      if (res && res.detail) { alert('照片上传失败：' + res.detail); return; }
+      this.refreshNotifications();
     },
 
     viewOrder(o) {
@@ -769,7 +823,8 @@ createApp({
 
     async loadTrajectory() {
       if (!this.trackOrderNo) return;
-      this.trackLog = await this.api('GET', '/api/tracking/log/' + encodeURIComponent(this.trackOrderNo));
+      const log = await this.api('GET', '/api/tracking/log/' + encodeURIComponent(this.trackOrderNo));
+      this.trackLog = (log && log.order) ? log : { order: null, nodes: [], anomalies: [] };
     },
 
     onFilePick(e) {
@@ -832,7 +887,7 @@ createApp({
       if (!this.photoOrderId) return;
       const nodes = await this.api('GET', '/api/tracking/' + this.photoOrderId);
       if (nodes && nodes.detail) return;
-      this.photoNodes = nodes || [];
+      this.photoNodes = Array.isArray(nodes) ? nodes : [];
     },
 
     async uploadPhoto() {
@@ -850,7 +905,8 @@ createApp({
     },
 
     async loadAnomalies() {
-      this.anomalies = await this.api('GET', '/api/anomalies');
+      const list = await this.api('GET', '/api/anomalies');
+      this.anomalies = Array.isArray(list) ? list : [];
     },
 
     async reportAnomaly() {
@@ -915,11 +971,40 @@ createApp({
       this.$nextTick(() => this.drawMap());
     },
 
+    async refreshDispatchPlan() {
+      const plan = await this.api('GET', '/api/dispatch/plan');
+      if (plan && !plan.detail && plan.trips) {
+        this.dispatch.plan = plan;
+        this.$nextTick(() => this.drawMap());
+      }
+    },
+
     viewTripOrders(t) {
       this.dispatch.tripOrders = t;
     },
 
+    currentStopName(t) {
+      const stops = (t && t.stops) || [];
+      if (!stops.length) return '—';
+      const cur = stops.find(s => !s.all_delivered);
+      return (cur || stops[0]).building;
+    },
+
+    selectTrip(i) {
+      this.dispatch.selectedTrip = i;
+      this.$nextTick(() => this.drawMap());
+    },
+
     drawMapSoon() { if (this.dispatch.plan) this.$nextTick(() => this.drawMap()); },
+
+    routeUpTo(route, stopName) {
+      if (!stopName) return route;
+      let cut = route.length;
+      for (let i = route.length - 1; i >= 0; i--) {
+        if (route[i].point === stopName) { cut = i + 1; break; }
+      }
+      return route.slice(0, cut);
+    },
 
     drawMap() {
       if (!this.dispatch.plan) return;
@@ -939,24 +1024,32 @@ createApp({
       map.clearMap();
 
       const colors = ['#e11d48', '#0ea5e9', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899'];
-      const keyPoints = [];
-      this.dispatch.plan.trips.forEach((t, i) => {
-        const col = colors[i % colors.length];
-        const path = t.route.map(p => [p.lon, p.lat]);
-        if (path.length > 1) {
-          new AMap.Polyline({ path, strokeColor: col, strokeWeight: 4, strokeOpacity: 0.9, map });
-        }
-        t.route.forEach(p => { if (p.point) keyPoints.push({ lon: p.lon, lat: p.lat, label: p.point, col }); });
-      });
+      const trips = this.dispatch.plan.trips || [];
+      if (!trips.length) return;
+
+      // 单图模式：一次只画选中的一趟车，点上方车次标签切换查看
+      let idx = this.dispatch.selectedTrip;
+      if (typeof idx !== 'number' || idx < 0 || idx >= trips.length) idx = 0;
+      this.dispatch.selectedTrip = idx;
+      const t = trips[idx];
+      const col = colors[idx % colors.length];
+
+      // 渐进式路线：只画到「当前待送楼栋」，该楼栋送达后自动延伸到下一栋
+      const stops = t.stops || [];
+      const currentStop = stops.find(s => !s.all_delivered) || null;
+      const visible = this.routeUpTo(t.route, currentStop ? currentStop.building : null);
+      const path = visible.map(p => [p.lon, p.lat]);
+      if (path.length > 1) {
+        new AMap.Polyline({ path, strokeColor: col, strokeWeight: 5, strokeOpacity: 0.92, map });
+      }
 
       const seen = new Set();
-      keyPoints.forEach(k => {
-        if (seen.has(k.label)) return;
-        seen.add(k.label);
+      visible.forEach(p => {
+        if (!p.point || seen.has(p.point)) return;
+        seen.add(p.point);
         new AMap.Marker({
-          position: [k.lon, k.lat],
-          map,
-          content: '<div style="background:' + k.col + ';color:#fff;font-size:11px;padding:2px 6px;border-radius:3px;white-space:nowrap;">' + k.label + '</div>',
+          position: [p.lon, p.lat], map,
+          content: '<div style="background:' + col + ';color:#fff;font-size:11px;padding:2px 6px;border-radius:3px;white-space:nowrap;">' + p.point + '</div>',
         });
       });
 

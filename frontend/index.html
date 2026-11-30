@@ -21,7 +21,7 @@
         </div>
         <div class="login-identity">
           <input v-if="authMode==='register'" v-model="authForm.name" placeholder="姓名" />
-          <input v-model="authForm.phone" placeholder="手机号" />
+          <input v-model="authForm.phone" type="tel" autocomplete="tel" placeholder="手机号" />
           <input v-if="authMode==='register'" v-model="authForm.email" placeholder="邮箱（用于找回密码）" />
           <input v-model="authForm.password" type="password" placeholder="密码（6-12位字母数字）" />
           <div v-if="authMode==='register'" class="role-pick">
@@ -152,9 +152,7 @@
                   <td>{{ o.customer_name }}</td>
                   <td>{{ o.dorm_building }} {{ o.dorm_room }}</td>
                   <td>{{ o.vendor_name }}</td>
-                  <td v-if="currentRole==='admin'"><span class="badge"
-                      :class="'src-'+(o.source==='manual'?'manual':'ocr')">{{
-                      o.source==='manual'?'手动':'OCR' }}</span></td>
+                  <td v-if="currentRole==='admin'"><span class="badge src-manual">手动</span></td>
                   <td><span class="badge" :class="'st-'+o.status">{{ orderLabels[o.status] }}</span></td>
                   <td v-if="currentRole==='admin'"><span class="badge" :class="'rk-'+o.risk.level"
                       :title="o.risk.reasons.join('；')">{{ o.risk.label
@@ -339,7 +337,16 @@
           <div v-if="dispatch.plan" class="panel">
             <div class="panel-head">已纳入 {{ dispatch.plan.total_orders }} 单已交接外卖，规划 {{ dispatch.plan.vehicle_count }} 车
             </div>
+            <div class="trip-tabs">
+              <button v-for="(t, i) in (dispatch.plan?dispatch.plan.trips:[])" :key="t.trip_no" class="trip-tab"
+                :class="{active: dispatch.selectedTrip === i}" @click="selectTrip(i)">
+                <strong>{{ t.trip_no }}</strong>
+                <span>{{ t.gate || '西门' }} · {{ t.load }} 单</span>
+                <span class="trip-tab-stop">当前：{{ currentStopName(t) }}</span>
+              </button>
+            </div>
             <div id="map" style="width:100%;height:440px;"></div>
+            <p class="hint">点击上方车次标签切换查看该趟车的路线；路线只显示到当前待送楼栋，该楼栋送达后自动延伸到下一段。</p>
           </div>
           <div class="two-col">
             <div class="panel">
@@ -348,16 +355,20 @@
                 <thead>
                   <tr>
                     <th>车次</th>
+                    <th>交接门</th>
                     <th>运单量</th>
                     <th>途经楼栋</th>
+                    <th>当前站点</th>
                     <th>操作</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="t in (dispatch.plan?dispatch.plan.trips:[])" :key="t.trip_no">
                     <td class="mono">{{ t.trip_no }}</td>
+                    <td>{{ t.gate || '西门' }}</td>
                     <td>{{ t.load }}</td>
                     <td>{{ t.buildings.join(' → ') }}</td>
+                    <td>{{ currentStopName(t) }}</td>
                     <td><button class="mini" @click="viewTripOrders(t)">查看订单</button></td>
                   </tr>
                 </tbody>
@@ -453,7 +464,8 @@
         <section v-if="current==='people'">
           <h1>人员管理</h1>
           <div class="toolbar">
-            <input v-model="people.keyword" placeholder="搜索姓名/手机号/邮箱" />
+            <input v-model="people.keyword" type="search" name="people_filter" autocomplete="off"
+              placeholder="搜索姓名/手机号/邮箱" />
             <button class="btn" @click="loadPeople">刷新</button>
             <span class="hint">共 {{ filteredPeople().length }} 人</span>
           </div>
@@ -744,6 +756,17 @@
           <div class="form-grid">
             <label>经度<input v-model="gps.longitude" placeholder="103.88" /></label>
             <label>纬度<input v-model="gps.latitude" placeholder="30.78" /></label>
+          </div>
+          <div class="gps-photo">
+            <div class="gps-photo-head">
+              <strong>现场照片（可选）</strong>
+              <input type="file" accept="image/*" ref="gpsPhotoInput" style="display:none" @change="gpsPhotoPick" />
+              <button class="btn" @click="$refs.gpsPhotoInput.click()">添加照片</button>
+              <button v-if="gps.photoBase64" class="mini warn" @click="gpsPhotoClear">移除</button>
+              <span v-if="gps.photoName" class="hint">已选 {{ gps.photoName }}</span>
+            </div>
+            <img v-if="gps.photoPreview" :src="gps.photoPreview" class="gps-photo-preview" alt="现场照片预览" />
+            <p class="hint">照片会挂到本次节点并自动进入图片审核（黑图 / 花图会判为质量不通过并计入订单风险）。</p>
           </div>
           <div class="modal-actions">
             <button class="btn" @click="gpsUseBrowser">使用浏览器定位</button>
