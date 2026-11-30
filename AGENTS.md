@@ -52,7 +52,7 @@ app/
   constants.py     # 领域常量（配送节点类型、订单状态、角色名）
   routers/         # 10 个路由模块：orders/auth/tracking/photos/anomalies/
                    #   dispatch/notifications/admin/balance/assistant
-  services/        # 12 个业务服务，路由只做参数装配，业务逻辑在 service 层
+  services/        # 19 个业务服务，路由只做参数装配，业务逻辑在 service 层
   agents/          # LangGraph 编排（Supervisor → 业务子 Agent）
 frontend/          # Vue3 单页应用
 tests/             # pytest：test_api / test_agents_graph / test_assistant_sessions
@@ -76,7 +76,7 @@ scripts/           # align_schema.py 等运维脚本
 | `vehicle_trips` | 运输车车次与路线 | `trip_no` unique，`route` 为 JSON |
 | `staff_shifts` | 宿舍楼下人力分配 | 按 `dorm_building` 索引 |
 | `notification_subscriptions` | 通知订阅 | |
-| `notifications` | 持久化通知 | `target_role` / `target_user_id` 索引 |
+| `notifications` | 持久化通知 | `target_role` / `target_user_id` / `event_type` 索引 |
 | `notification_user_states` | 每人已读 / 删除状态 | `(notification_id, user_id)` unique |
 | `balance_transactions` | 余额流水 | `amount` 正数入账、负数扣减 |
 
@@ -126,7 +126,7 @@ token 从 `x-auth-token` 请求头读取，用 `security.parse_token()` 解析�
 一次变更只做一件事，完成后立即提交，提交信息说明「改了什么 + 为什么」。跨模块改动拆成多次提交，便于回溯与回退。
 
 **D4 · 改完必自检**
-每次改动后必须执行 `python tools/selfcheck.py`，退出码为 0 才算完成。该脚本检查五项：语法编译、路由基线（45 个接口）、表清单（12 张表）、敏感信息、SQL 安全闸门。
+每次改动后必须执行 `python tools/selfcheck.py`，退出码为 0 才算完成。该脚本检查五项：语法编译、路由基线（48 个接口）、表清单（12 张表）、敏感信息、SQL 安全闸门。
 新增接口会被自动放行；删除或修改已有接口签名会被拦截——确需改动时先 `tools/selfcheck.py --init` 重建基线，并在提交信息中写明原因。
 需要回归时加 `--with-tests`，但沙箱环境 `test_api.py` 会因禁 socket 报 `WinError 10051`，属环境限制，不是代码缺陷。
 涉及前端则实际打开页面确认。只报告「应当可用」不算完成。
@@ -134,12 +134,13 @@ token 从 `x-auth-token` 请求头读取，用 `security.parse_token()` 解析�
 **D5 · 边界如实说**
 能力边界不能写成能力。已知边界（截至当前版本）：
 - 超时补偿依赖订单状态触发，**没有后台定时巡检**
-- `admin` 路由目前缺少统一鉴权依赖（待治理项，见 docs/ai-coding）
 - OCR 为可选挂载，未配置时降级为手动录入
 - 会话检查点为进程内实现，服务重启即丢
+- 鉴权已收口到 HTTP 接口层（3.4）：管理类接口仅管理员、订单写操作仅骑手本人订单或管理员、学生只读；鉴权判定写在路由函数体内，便于不依赖 socket 的服务层级回归测试
 
 **D6 · 新功能以追加实现**
-新增模块只允许「新建文件 + 在 `main.py` 追加一行 `include_router`」，不得改动已有 45 个接口的路由函数签名与实现。需要复用逻辑时调用 `services` 层，不要复制粘贴，也不要顺手重构无关代码。
+新增模块只允许「新建文件 + 在 `main.py` 追加一行 `include_router`」，不得改动已有 48 个接口的路由函数签名与实现。需要复用逻辑时调用 `services` 层，不要复制粘贴，也不要顺手重构无关代码。
+例外（已授权并已完成）：3.4 鉴权收口为管理类接口与订单写操作**补了鉴权判定**（签名新增 `x_auth_token` 头参数），属安全缺陷修复，不算破坏性改动。
 
 ---
 
@@ -150,6 +151,8 @@ token 从 `x-auth-token` 请求头读取，用 `security.parse_token()` 解析�
 3. **高德路线断线**：折线首尾是吸附点，不是手填坐标；`current` 必须取吸附点。
 4. **前端 `not valid JSON`**：多为后端 500，先看后端日志。
 5. **同手机号 = 同 user_id**：测试「定向通知」时必须用不同手机号，否则两个角色会同时收到。
+6. **浏览器自动填充会污染搜索框**：登录用的手机号输入框若未标 `type="tel"`，Chrome 会把它当普通文本填进页面其它文本框（如人员管理搜索框），并因 `v-model` 触发列表过滤。新增文本输入框时按语义标注 `type` / `autocomplete`，搜索类用 `type="search" autocomplete="off"`。
+7. **多车路线不要叠在一张图**：多趟车的折线叠画会让人分不清；用标签切换单图显示，路线只画到当前待送楼栋。
 
 ---
 

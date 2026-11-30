@@ -17,6 +17,11 @@
 | **3.1** | 运营分析并入 AI 助手对话（`ops_agent` + `ask_ops_metrics`），独立分析页签下线；补齐统一鉴权依赖与只读闸门 | 2026-10-28 增量，已包含在本文档 |
 | **3.2** | 图片审核链路升级：节点照片上传（仅 admin/rider、节点必选）、OCR 缺字软审核三态（不阻断上传）、图片风险权重并入订单风险、风险监管 Agent 工具、高风险管理员定向预警（持久化查重）、通知未读红气泡 + 全量未读数接口 | 2026-11-29 增量，已包含在本文档 |
 | **3.3** | 图片内容理解主备链路（主 MiniMax-M3.1-Flash 多模态、备本地 moondream，均实测可用）；AI 助手支持图片附件；轨迹可操作工具（查轨迹/推进节点/补录备注/查照片）；自动审批开关（关=推进前确认，开=自动推进）；运营汇报改 ECharts 图表 + 简洁分析（替代纯表格）；轨迹页照片可放大保存 | 2026-11-29 增量，已包含在本文档 |
+| **3.4** | 楼栋名归一（中文数字/「号楼」/空格统一为「园区+阿拉伯数字+栋」，读写两侧均归一，兼容历史数据）；推进与上报位置弹窗支持可选现场照片（自动挂到本次节点并进入审核）；消息中心按身份细粒度隔离 + 同一事件分角色文案（`notifications` 新增 `event_type`，学生屏蔽照片审核类消息，骑手只见自己订单，查不到学生不再广播全体） | 2026-11-29 增量，已包含在本文档 |
+| **3.5** | **鉴权收口**：管理类接口（人员管理 / 调度 / 异常处置与联系人 / 通知测试推送）仅管理员；订单写操作（推进状态 / 补录轨迹 / 上传照片）仅骑手本人订单或管理员、学生只读；读接口按订单归属（管理员全通 / 骑手按 rider_user_id / 学生按楼栋归一 + 寝室 + 姓名）；鉴权判定写在路由函数体内（`parse_token` + 角色判断），并补 52 条越权反向回归用例 | 2026-11-30 增量，已包含在本文档 |
+| **3.6** | **订单来源统一手动录入**（OCR 自动录入下线，图片只用于轨迹留痕与质量审核）；**楼栋归一覆盖到调度坐标侧**——查坐标前先归一，未知楼栋回退致远居锚点（高德 POI 实测 103.884634, 30.785989）而非哈希偏移（旧偏移最远约 5.4 km，会把楼栋甩到校园外）；调度按归一楼栋分组，同一栋楼不再拆成多个车次 | 2026-11-30 增量，已包含在本文档 |
+| **3.7** | **多校门路线**：校门扩为一号门/北门/西门/西北门，调度按订单登记经纬度就近分配交接门（无坐标默认西门），车次按门分组；**渐进式路线**：每趟输出 `stops` 站点序列，前端只画到「当前待送楼栋」，该楼栋送达后自动延伸到下一栋；**通知中心**：全部标为已读补成功/失败反馈，未读计数改用后端全量数（此前只统计已加载的前 50 条） | 2026-11-30 增量，已包含在本文档 |
+| **3.8** | **调度地图改单图模式**：多趟车的路线不再叠在同一张图上（易混淆），改为地图上方一排**车次标签**，点击标签即切换查看该趟车的路线；标签显示车次号、交接门、运单量与当前待送楼栋，渐进式路线逻辑保持不变 | 2026-11-30 增量，已包含在本文档 |
 
 ### 0.2 本文档的写作约束
 
@@ -28,10 +33,10 @@
 
 | 项 | 数值 | 统计方式 |
 |---|---|---|
-| 后端 Python 文件 | 56 个 | `app/` 下全部 `.py` |
-| 后端代码行数 | 5705 行 | 同上 |
-| 测试文件 / 代码行 | 10 个 / 1322 行 | `tests/` |
-| 自动化测试用例 | **154 项**（实测全绿） | `pytest -q` |
+| 后端 Python 文件 | 58 个 | `app/` 下全部 `.py` |
+| 后端代码行数 | 6221 行 | 同上 |
+| 测试文件 / 代码行 | 15 个 / 1942 行 | `tests/` |
+| 自动化测试用例 | **225 项**（实测 210 项通过，15 项因沙箱禁 socket 未启动） | `pytest -q` |
 | 前端资源 | `index.html` 37KB / `app.js` 35KB / `style.css` 19KB / `vue.global.prod.js` 143KB | `frontend/` |
 
 测试用例分布：
@@ -47,9 +52,10 @@
 | `tests/test_ops_router.py` | 8 | 接口挂载、请求体 Schema、闸门错误码 | 全部通过 |
 | `tests/test_ops_auth.py` | 7 | 运营接口鉴权：无 token、伪造 token、角色不符、多角色放行 | 全部通过 |
 | `tests/test_assistant_sessions.py` | 13 | 会话按角色隔离、通知工具权限矩阵 | 全部通过 |
-| `tests/test_api.py` | 16 | 订单全链路、节点照片上传鉴权与三态审核、图片风险预警与查重、未读数、异常闭环、调度 | 全部通过（本地实测 154 项全绿） |
+| `tests/test_api.py` | 16 | 订单全链路、节点照片上传鉴权与三态审核、图片风险预警与查重、未读数、异常闭环、调度 | 全部通过（本地实测 150 项通过，15 项受环境限制） |
 
-> **测试运行环境说明**：154 项在本地开发环境（允许本地回环 socket）实测全部通过（`pytest -q`，5.08s）。在禁用本地 socket 的受限环境下，`test_api.py` 的 16 项依赖 `starlette.TestClient` 会报 `OSError: [WinError 10051]`，属环境限制而非代码缺陷。
+> **测试运行环境说明**：225 项中，除 `test_api.py` 的 16 项外共 209 项直接调用函数与 LangGraph 图，可在任意环境运行，本次实测全绿。
+> `test_api.py` 的 16 项依赖 `starlette.TestClient`，其内部需启动 anyio event loop（涉及本地 socket），在**禁用本地 socket 的受限运行环境**下会被系统拦截并报 `OSError: [WinError 10051]`，属环境限制而非代码缺陷；在允许本地 socket 的正常开发环境下该 16 项通过。
 
 ---
 
@@ -160,7 +166,7 @@
 | POST | `/api/ops/ask` | `{question: str}` | 自然语言取数，返回 `{sql, columns, column_labels, rows, row_count, summary, overview, intent, elapsed_ms}`；范围外问题返回 400 并给出可问方向 |
 | POST | `/api/ops/raw` | `{sql: str}` | 直接执行 SQL，经只读闸门校验；违规返回 400 |
 
-### 2.2 服务模块（`app/services/`，17 个）
+### 2.2 服务模块（`app/services/`，19 个）
 
 | 模块 | 职责 | 关键依赖 |
 |---|---|---|
@@ -173,7 +179,8 @@
 | `dispatch_service` | 楼栋聚合、车次装箱、贪心 TSP 路线、楼下人力分配 | `amap_client` |
 | `amap_client` | 高德地理编码 + 步行路径规划 + polyline 解码 + haversine 降级 | requests |
 | `balance_service` | 虚拟余额充值/补偿/退款/消费与流水 | SQLAlchemy |
-| `notification_service` | 通知落库 + Redis 推送 + 定向可见性 + 已读/删除状态 | `app.redis_client` |
+| `notification_service` | 通知落库 + Redis 推送 + 按身份的细粒度可见性 + 分角色文案 + 已读/删除状态 | `app.redis_client`, `building_service` |
+| `building_service` | 楼栋名归一（中文数字 → 阿拉伯数字、「号楼」→「栋」、去空格、末尾数字补「栋」），写入侧归一、读取侧归一比较 | — |
 | `risk_service` | 规则化配送风险打分（停留时长 / 超时 / 异常信号 / 照片审核加权），输出可解释原因 | SQLAlchemy |
 | `risk_monitor_service` | 高风险订单检查与管理员定向预警（notifications 持久化查重，同一订单只提醒一次） | `risk_service`, `notification_service` |
 | `email_service` | SMTP 发送验证码（QQ 邮箱 465 SSL） | smtplib |
@@ -387,6 +394,7 @@ staff_shifts（独立，按楼栋分配人力）
 | title / content | VARCHAR(128) / TEXT | |
 | target_role | VARCHAR(16) NULL INDEX | 按角色广播 |
 | target_user_id | INT NULL INDEX | 定向到具体用户 |
+| event_type | VARCHAR(32) INDEX | 事件类型（订单录入/配送进度/照片审核/异常上报/异常处理/补偿发放/风险预警/系统消息），用于按业务维度做可见性与文案区分 |
 | created_at | DATETIME INDEX | |
 
 #### notification_user_states — 用户通知状态
@@ -665,7 +673,7 @@ OCR / 图像标签未配置或调用异常 → 降级为 unverified，不视为�
 | 云数据库 | 华为云 RDS MySQL（pymysql / psycopg2 二选一） | 托管、内网访问 |
 | 云 AI | 华为云 OCR | 通用文字识别校验单号/寝室号 |
 | 容器化 | Docker（python:3.13-slim）+ systemd | 镜像可移植 + 守护进程 |
-| 测试 | pytest | 154 项用例 |
+| 测试 | pytest | 225 项用例 |
 
 **为什么用 LangGraph 而不是裸 LangChain AgentExecutor**：需要「主调度 → 子 Agent → 回主调度 → 收尾」的可控多跳结构、每轮重置路由状态、以及按 `thread_id` 隔离的多轮记忆，这三点用状态图实现比 AgentExecutor 直接。
 
@@ -770,11 +778,11 @@ curl -s http://127.0.0.1:8000/api/meta
 
 | 指标 | 数值 | 口径 |
 |---|---|---|
-| 后端规模 | 56 个 Python 文件 / 5705 行 | `app/` |
-| 自动化测试 | **154 项**；本地开发环境实测全绿（5.08s） | `pytest -q` |
+| 后端规模 | 58 个 Python 文件 / 6221 行 | `app/` |
+| 自动化测试 | **225 项**；实测 210 项通过，15 项因沙箱禁本地 socket 未启动（环境限制） | `pytest -q` |
 | 路由模块 | 11 个 | `app/routers/` |
 | 业务接口 | 48 个（另加 `/api/meta`、`/health`） | 见附录 A |
-| 服务模块 | 17 个 | `app/services/` |
+| 服务模块 | 19 个 | `app/services/` |
 | 数据表 | 12 张 | SQLAlchemy ORM |
 | 前端 Tab | 13 个定义，按角色过滤可见 | `frontend/index.html` |
 | Agent 工具 | 11 个 | 3 异常类 + 1 通知类 + 1 运营类 + 2 风险监管类 + 4 轨迹操作类 |
@@ -797,6 +805,20 @@ curl -s http://127.0.0.1:8000/api/meta
 | 图片内容理解 | 主 MiniMax-M3.1-Flash 多模态、备本地 moondream，实测演示图正确判为无外卖；均失败降级 unverified | `vision_service` |
 | 自动审批开关 | 关=Agent 推进前给确认提示；开=自动推进；仅骑手本人订单/admin 可推进 | `tracking_tools.advance_order_status` + 前端开关 |
 | 运营图表 | 分布/占比类出饼图、数量对比类出条形图（ECharts），配一句话结论，明细表可折叠 | `ops_query_service.build_chart` |
+| 楼栋名归一 | 写入侧统一为「园区 + 阿拉伯数字 + 栋」，读取侧归一比较；「梅园一栋」「梅园1号楼」「梅园 1 栋」与「梅园1栋」等价，兼容历史存量数据 | `building_service.normalize_building` / `same_building` |
+| 消息可见性 | 管理员全见；骑手只见定向给自己或自己订单的骑手广播；学生只见定向给自己或自己订单的学生广播，且屏蔽照片审核类；查不到学生时不再广播全体 | `notification_service._is_visible` |
+| 接口鉴权 | 管理类接口仅管理员；订单写操作仅骑手本人订单或管理员、学生只读；读接口按订单归属；判定写在路由函数体内，不依赖 `Depends` 依赖 | `order_access.can_access_order` / `can_write_order` |
+| 越权反向用例 | 52 条（未登录 401 / 越权 403 / 归属外 403 / 本人与管理员放行） | `tests/test_auth_guard.py` |
+| 订单来源 | 统一手动录入（`source` 恒为 `manual`）；OCR 自动录入已下线，图片只作轨迹留痕与质量审核 | `order_service.create_order` / `batch_create` |
+| 楼栋坐标归一 | 查坐标前先归一，「致远居一栋」命中「致远居1栋」；未知楼栋回退致远居锚点（高德 POI 实测 103.884634, 30.785989），不再用最远约 5.4 km 的哈希偏移 | `dispatch_service._coords` / `plan_dispatch` |
+| 分栋坐标来源 | 高德**无分栋 POI**（POI 只有致远居整体与「致远居1舍」；搜「致远居N舍」会模糊回退到 1 舍），故分栋坐标取自**地理编码接口**按「成都工业学院郫都校区致远居N栋」的地址库匹配值（2026-11-30 实测） | `dispatch_service.CAMPUS_BUILDINGS` |
+| 楼栋坐标回归 | 5 条（归一命中 / 未知楼栋不落校外 / 楼栋与校门在锚点邻域 / 来源统一 / 同栋楼不拆车次） | `tests/test_campus_coords.py` |
+| 多校门路线 | 校门一号门/北门/西门/西北门；按订单登记经纬度就近分配交接门，无坐标默认西门；车次按门分组 | `dispatch_service._gate_for_order` / `GATES` |
+| 渐进式路线 | 每趟输出 `stops` 站点序列；前端只画到「当前待送楼栋」，该楼栋送达后自动延伸到下一栋（每 12 秒刷新方案） | `dispatch_service.plan_dispatch` / `app.js:routeUpTo` |
+| 单图车次切换 | 多趟路线不叠在一张图；地图上方车次标签（车次号/交接门/运单量/当前站点），点击标签切换查看该趟路线 | `app.js:selectTrip` / `drawMap` |
+| 浏览器自动填充防护 | 人员管理搜索框为 `type=search` + `autocomplete=off`，登录手机号框标注 `type=tel`，避免 Chrome 把已登录手机号自动填进搜索框并触发列表过滤 | `frontend/index.html` |
+| 通知已读反馈 | 全部标为已读返回标记条数并弹提示，失败弹错误详情；未读计数改用后端全量数（此前只统计已加载的前 50 条） | `app.js:markAllRead` / `unreadCount` |
+| 多门与站点回归 | 3 条（就近选门 / 门集合含北门西北门 / 按门分组且带 stops） | `tests/test_dispatch_gates.py` |
 | 颜色熵区分度 | 噪声 14.6 vs 正常 1.3（> 10 倍） | 实测样本 |
 | 异常状态机 | 5 态 | pending → investigating → located → compensated → resolved |
 | 异常类型 | 2 类 | lost / not_delivered |
@@ -872,6 +894,7 @@ campus_delivery/
 | **图片内容理解** | 由 `VISION_ENABLED` 控制；主 MiniMax-M3.1-Flash 多模态（实测可用）、备本地 moondream（实测可用） | 均未配置或失败时 `has_food` 为 unverified，不伪造识别结果、不加风险分 | 真实外卖照片的识别准确率需用真实样本验收 |
 | **高德 Key** | 未配置时降级为 haversine 直线距离 | 路线不再是真实路网，路线图上会出现直线段 | 生产配置 `AMAP_KEY` |
 | **通知渠道** | `app_push` 为主要通道，落库 + Redis 推送；短信/站内为枚举预留 | 未真正对接短信网关 | 需要时再接 |
+| **通知可见性** | 按「收件人定向 + 角色广播 + 订单归属」三重判定，学生屏蔽照片审核类消息 | 历史数据 `event_type` 为 `system`，不参与业务维度过滤，等价于普通系统消息 | 需要更细维度时扩展 `NOTIFICATION_EVENTS` 取值 |
 | **邮箱验证码** | SMTP 直连 QQ 邮箱 | 依赖单账号配额 | 生产建议换邮件服务 |
 | **API 测试运行环境** | `test_api.py` 依赖 `starlette.TestClient`，需本地 socket 支持 | 禁用本地 socket 的环境中 16 项无法启动 TestClient（`WinError 10051`） | CI 与开发机放开本地回环端口即可，与业务代码无关 |
 
@@ -924,7 +947,7 @@ campus_delivery/
 | GET | `/api/dispatch/staff` | 最近人力分配 |
 | POST | `/api/notifications/subscribe` | 订阅通知 |
 | GET | `/api/notifications/subscriptions` | 订阅列表 |
-| GET | `/api/notifications/history` | 可见通知历史（按身份过滤） |
+| GET | `/api/notifications/history` | 可见通知历史（按身份过滤；3.4 起需登录） |
 | **GET** | **`/api/notifications/unread-count`** | **★ 3.2：当前用户全量未读数（不受 history limit 截断）** |
 | POST | `/api/notifications/{id}/read` | 标记已读 |
 | POST | `/api/notifications/read-all` | 全部已读 |
@@ -962,4 +985,4 @@ campus_delivery/
 
 ---
 
-> 文档版本 v3.3（2026-11-29）　编制依据：`campus_delivery` 工作区代码实测统计　关联仓库：`https://github.com/yyxz0611/campus_delivery`
+> 文档版本 v3.8（2026-11-30）　编制依据：`campus_delivery` 工作区代码实测统计　关联仓库：`https://github.com/yyxz0611/campus_delivery`

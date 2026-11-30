@@ -4,6 +4,9 @@
 # 数据库文件
 *.db
 *.db-journal
+*.db.bak-*
+*.db-wal
+*.db-shm
 
 # Python 缓存
 __pycache__/
