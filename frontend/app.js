@@ -454,10 +454,27 @@ createApp({
     async openUserDetail(u) {
       const detail = await this.api('GET', '/api/admin/users/' + u.id);
       if (detail && detail.detail) { alert(detail.detail); return; }
+      // 兜底：浏览器自动填充有时会绕过 autocomplete=off 把当前登录者手机号
+      // 写进搜索框（Chrome 按 placeholder 文本做字段启发式，判为「电话号码类」）。
+      // 只在污染值恰好等于当前登录者手机号/邮箱时清空，不影响管理员自己输入的搜索词。
+      this.clearAutofilledKeyword();
       this.people.detail = detail;
       this.people.orders = await this.api('GET', '/api/admin/users/' + u.id + '/orders');
       this.people.resetRole = '';
       this.people.resetPwd = '';
+    },
+
+    // 清除浏览器自动填充污染的搜索关键词。
+    // 判定条件严格：仅当搜索框内容与当前登录者手机号或邮箱完全相等时清除，
+    // 避免误删管理员自己输入的搜索词。
+    clearAutofilledKeyword() {
+      const k = (this.people.keyword || '').trim();
+      if (!k) return;
+      const my = this.me || {};
+      const polluted = [my.phone, my.email].filter(Boolean).map(v => String(v).trim());
+      if (polluted.includes(k)) {
+        this.people.keyword = '';
+      }
     },
 
     closeUserDetail() {

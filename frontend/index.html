@@ -20,9 +20,12 @@
           <button :class="{active: authMode==='register'}" @click="authMode='register'">注册</button>
         </div>
         <div class="login-identity">
-          <input v-if="authMode==='register'" v-model="authForm.name" placeholder="姓名" />
-          <input v-model="authForm.phone" type="tel" autocomplete="tel" placeholder="手机号" />
-          <input v-if="authMode==='register'" v-model="authForm.email" placeholder="邮箱（用于找回密码）" />
+          <input v-if="authMode==='register'" v-model="authForm.name" name="auth_name"
+              autocomplete="off" data-lpignore="true" placeholder="姓名" />
+          <input v-model="authForm.phone" type="tel" name="auth_phone"
+              autocomplete="tel" placeholder="手机号" />
+          <input v-if="authMode==='register'" v-model="authForm.email" name="auth_email"
+              autocomplete="off" data-lpignore="true" placeholder="邮箱（用于找回密码）" />
           <input v-model="authForm.password" type="password" placeholder="密码（6-12位字母数字）" />
           <div v-if="authMode==='register'" class="role-pick">
             <label v-for="r in signupRoles" :key="r.id" class="role-pick-item"
@@ -41,7 +44,8 @@
         <div class="modal">
           <h3>找回密码</h3>
           <div class="form-grid">
-            <label>邮箱<input v-model="forgot.email" placeholder="注册时绑定的邮箱" /></label>
+            <label>邮箱<input v-model="forgot.email" name="forgot_email" autocomplete="off"
+              data-lpignore="true" placeholder="注册时绑定的邮箱" /></label>
             <label>验证码
               <div class="code-row">
                 <input v-model="forgot.code" placeholder="6位数字" />
@@ -123,7 +127,9 @@
         <section v-if="current==='orders'">
           <h1>{{ currentRole==='student' ? '我的订单' : '外卖订单 · 批量管理' }}</h1>
           <div class="toolbar">
-            <input v-model="orderFilter.keyword" placeholder="搜索订单号/姓名/楼栋/商家" @keyup.enter="loadOrders" />
+            <input v-model="orderFilter.keyword" type="search" name="order_filter" autocomplete="off"
+              data-lpignore="true" data-1p-ignore="true" inputmode="search"
+              placeholder="搜索订单号 / 用餐人 / 楼栋 / 商家" @keyup.enter="loadOrders" />
             <select v-model="orderFilter.status" @change="loadOrders">
               <option value="">全部状态</option>
               <option v-for="(v,k) in orderLabels" :key="k" :value="k">{{ v }}</option>
@@ -195,7 +201,8 @@
         <section v-if="current==='tracking'">
           <h1>配送轨迹 · 独有日志</h1>
           <div class="toolbar">
-            <input v-model="trackOrderNo" placeholder="输入订单号检索轨迹" @keyup.enter="loadTrajectory" />
+            <input v-model="trackOrderNo" type="search" name="track_order" autocomplete="off"
+              data-lpignore="true" placeholder="输入订单号检索轨迹" @keyup.enter="loadTrajectory" />
             <button class="btn primary" @click="loadTrajectory">查询轨迹</button>
             <span class="hint">含每个环节的时间戳、经纬度、配送员与照片</span>
           </div>
@@ -293,7 +300,8 @@
                 <option value="lost">外卖丢失</option>
                 <option value="not_delivered">未配送到寝</option>
               </select>
-              <input v-model="anomalyReporter" placeholder="上报人（默认当前姓名）" />
+              <input v-model="anomalyReporter" name="anomaly_reporter" autocomplete="off"
+              data-lpignore="true" placeholder="上报人（默认当前姓名）" />
               <button class="btn primary" @click="reportAnomaly">上报异常</button>
               <button v-if="currentRole==='admin'" class="btn" @click="checkTimeouts">检查超时补偿</button>
             </div>
@@ -465,7 +473,8 @@
           <h1>人员管理</h1>
           <div class="toolbar">
             <input v-model="people.keyword" type="search" name="people_filter" autocomplete="off"
-              placeholder="搜索姓名/手机号/邮箱" />
+              data-lpignore="true" data-1p-ignore="true" inputmode="search"
+              placeholder="搜索姓名 / 联系方式 / 邮箱" />
             <button class="btn" @click="loadPeople">刷新</button>
             <span class="hint">共 {{ filteredPeople().length }} 人</span>
           </div>
@@ -640,8 +649,8 @@
             <div class="panel-head">修改个人信息</div>
             <p class="hint">修改邮箱需填写邮箱验证码；需输入当前密码确认身份。</p>
             <div class="form-grid">
-              <label>姓名<input v-model="profile.info.name" /></label>
-              <label>邮箱<input v-model="profile.info.email" /></label>
+              <label>姓名<input v-model="profile.info.name" name="profile_name" autocomplete="off" /></label>
+              <label>邮箱<input v-model="profile.info.email" name="profile_email" autocomplete="off" /></label>
               <label v-if="currentRole==='student'">楼栋<input v-model="profile.info.dorm_building"
                   placeholder="如 梅园1栋" /></label>
               <label v-if="currentRole==='student'">寝室号<input v-model="profile.info.dorm_room"
