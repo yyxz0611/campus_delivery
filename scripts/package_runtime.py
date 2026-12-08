@@ -30,13 +30,18 @@ START_GUIDE = """校园外卖配送对接平台 — 运行说明
      python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
   4. 浏览器打开：http://127.0.0.1:8000
 
-三、内置账号
-  管理员：13800000000 / Admin123
-  学生：13711100001 / Pass1234（张伟）
-        13711100002 / Pass1234（李娜）
-        13711100003 / Pass1234（王强）
-  骑手：13722200001 / Pass1234（刘骑手）
-        13722200002 / Pass1234（陈骑手）
+三、内置账号（密码均为 Pass1234，管理员为 Admin123）
+  管理员：        13800000000 / Admin123
+  学生：          13711100001（张伟 · 致远居1栋 512）
+                  13711100002（李娜 · 致远居2栋 503）
+                  13711100003（王强 · 致远居3栋 201）
+                  12312312312（思 · 致远居6栋 6525）
+  运输车配送员：  13722200001（刘师傅）
+  楼下站点人员：  13722200002（陈师傅 · 负责致远居2栋）
+                  12345678901（瓦 · 负责致远居6栋）
+
+  角色可见范围：管理员看全部；站点人员只看自己负责楼栋的订单；
+  运输车配送员只看自己车次的订单；学生只看自己的订单。
 
 四、演示数据
   包内已带数据库文件 campus_delivery.db，内容与打包时本地运行状态一致。
@@ -44,16 +49,25 @@ START_GUIDE = """校园外卖配送对接平台 — 运行说明
 五、可选配置（不配置也能运行）
   复制 .env.example 为 .env 后按需填写：
   - AMAP_KEY：高德地图 Web 服务 Key（未配置时调度按直线距离计算）
-  - MINIMAX_API_KEY：图片内容理解（未配置时标记「未核验」，不阻断上传）
+  - MINIMAX_API_KEY：图片内容理解与 AI 助手（未配置时标记「未核验」，不阻断上传）
   - HW_OCR_ENABLED / HW_AK / HW_SK：华为云 OCR（可选）
   前端地图使用内置的高德 JS API Key（受域名/IP 白名单限制，若地图不显示需在您的高德账号下替换）。
 
-六、停止服务
+六、主要功能入口
+  /                 主应用（10 个功能页，按角色过滤）
+  /space-twin       致远居 6 栋三维数字孪生（Three.js，需联网或本地 lib）
+  /docs             FastAPI 接口文档
+
+  异常处置为五阶段工单：受理 → 核查 → 处置 → 结案 → 复盘；
+  校外交接与到寝交付两个环节必须上传现场照片才能推进。
+
+七、停止服务
   在运行窗口按 Ctrl+C
+
 """
 
 # 打包白名单：只收运行必需内容
-ALLOWED_DIRS = ["app", "frontend", "static/fonts"]
+ALLOWED_DIRS = ["app", "frontend", "static/fonts", "static/lib"]
 EXCLUDE_DIR_NAMES = {"__pycache__", ".pytest_cache"}
 EXCLUDE_FILE_PATTERNS = [
     re.compile(r"^_.*"),          # _ 开头中间产物
@@ -112,7 +126,8 @@ def build_stage() -> None:
 def audit_stage() -> list[str]:
     problems: list[str] = []
     # 只拦顶层目录（app/agents/tools 是业务代码，不能因目录名叫 tools 就误杀）
-    forbidden_top = {"docs", "tests", "scripts", "tools", ".vscode", ".arts", ".codeartsdoer"}
+    forbidden_top = {"docs", "tests", "scripts", "tools", ".vscode", ".arts", ".codeartsdoer",
+                     "samples", "output", "_pb_build", "_package_stage"}
     forbidden_file_names = {
         "AGENTS.md", "README.md", ".env", "test_tmp.db", "demo_guard.db",
         ".gitignore", "Dockerfile", "nav.txt", "nul", ".merkle-snapshot.json",
