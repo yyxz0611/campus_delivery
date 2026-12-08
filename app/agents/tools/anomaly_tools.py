@@ -11,7 +11,8 @@ import json
 from langchain_core.tools import tool
 
 from ... import models, schemas
-from ...services import anomaly_service, order_service, tracking_service
+from ...constants import DELIVERY_ROLES
+from ...services import anomaly_case_service, anomaly_service, order_service, tracking_service
 from ...services.building_service import same_building
 from ..context import get_current_user, get_db
 
@@ -23,7 +24,7 @@ def _can_access_order(db, order: models.Order, current: tuple[int, str] | None) 
     uid, role = current
     if role == "admin":
         return True
-    if role == "rider":
+    if role in DELIVERY_ROLES:
         return order.rider_user_id == uid
     if role == "student":
         user = db.get(models.User, uid)
@@ -61,7 +62,8 @@ def report_anomaly(order_no: str, anomaly_type: str, description: str = "") -> s
 
     参数：
     - order_no：外卖订单号（字符串）
-    - anomaly_type：异常类型，只能是 "lost"（外卖丢失）或 "not_delivered"（未配送到寝）
+    - anomaly_type：异常类型，只能是 "lost"（外卖丢失）、"not_delivered"（未配送到寝）
+      或 "other"（其他，如送错寝室、餐品破损、错拿等，需在 description 里写清楚）
     - description：对问题的补充描述（可选）
 
     仅当用户明确要求上报，且已通过 query_order_log 确认订单存在时才调用。
@@ -95,4 +97,73 @@ def list_my_anomalies() -> str:
     return json.dumps(data, ensure_ascii=False, default=str)
 
 
-ANOMALY_TOOLS = [query_order_log, report_anomaly, list_my_anomalies]
+@tool
+def get_anomaly_case(anomaly_id: int) -> str:
+    """查询某笔异常的工单详情：当前处置阶段、下一阶段与准入门槛、SLA 剩余时间、定责与证据链。
+
+    当用户问「我这单处理到哪了 / 为什么还卡着 / 还差什么才能结案」时调用本工具。
+    参数 anomaly_id：异常编号（整数），可从 list_my_anomalies 的返回里取。
+    """
+    db = get_db()
+    anomaly = db.get(models.Anomaly, anomaly_id)
+    if anomaly is None:
+        return f"未找到异常 #{anomaly_id}。"
+    order = db.get(models.Order, anomaly.order_id)
+    if not _can_access_order(db, order, get_current_user()):
+        return "您无权查看该异常工单。"
+    anomaly = anomaly_case_service.init_case(db, anomaly)
+    return json.dumps(anomaly_case_service.to_case_dict(db, anomaly),
+                      ensure_ascii=False, default=str)
+
+
+@tool
+def advance_anomaly_case(
+    anomaly_id: int,
+    to_stage: str,
+    verify_conclusion: str = "",
+    attribution: str = "",
+    close_summary: str = "",
+) -> str:
+    """把异常工单推进到下一阶段（仅管理员）。不满足门槛时返回具体原因。
+
+    阶段顺序固定且只能逐阶段：intake（受理）→ verify（核查）→ action（处置）
+    → close（结案）→ retro（复盘）。
+
+    参数：
+    - anomaly_id：异常编号
+    - to_stage：目标阶段，必须是当前阶段的下一阶段
+    - verify_conclusion：核查结论，推进到 action 时必填（至少 8 个字）
+    - attribution：定责，取 merchant（商家）/ rider（配送人员）/ station（楼下站点）/
+      student（学生）/ force_majeure（不可抗力）/ platform（平台系统问题）；推进到 close 时必填
+    - close_summary：结案报告，推进到 retro 时必填（至少 8 个字）
+
+    定责为 merchant / rider / station / platform 时，必须先完成补偿才能结案。
+    """
+    db = get_db()
+    current = get_current_user()
+    if not current or current[1] != "admin":
+        return "工单推进仅管理员可操作。"
+    anomaly = db.get(models.Anomaly, anomaly_id)
+    if anomaly is None:
+        return f"未找到异常 #{anomaly_id}。"
+    anomaly = anomaly_case_service.init_case(db, anomaly)
+    payload = schemas.AnomalyAdvance(
+        to_stage=to_stage,
+        verify_conclusion=verify_conclusion or "",
+        attribution=attribution or "",
+        close_summary=close_summary or "",
+    )
+    try:
+        anomaly_case_service.advance(db, anomaly, payload)
+    except ValueError as exc:
+        return f"推进失败：{exc}"
+    case = anomaly_case_service.to_case_dict(db, anomaly)
+    return json.dumps(
+        {"ok": True, "stage": case["stage_label"], "next": case["next_stage_label"],
+         "gate_ok": case["gate_ok"], "gate_reason": case["gate_reason"]},
+        ensure_ascii=False,
+    )
+
+
+ANOMALY_TOOLS = [query_order_log, report_anomaly, list_my_anomalies,
+                 get_anomaly_case, advance_anomaly_case]

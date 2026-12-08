@@ -73,6 +73,64 @@ def analyze_image(data: bytes) -> dict[str, float]:
     }
 
 
+def _extract_room_numbers(text: str) -> list[str]:
+    """从 OCR 文本里提取疑似寝室号。
+
+    归一化规则：去掉字母前缀与连字符（A502 / 5-02 / 502 都归一为 502），
+    只保留数字串，便于与订单寝室号比对。
+    """
+    import re
+
+    raw = re.findall(r"[A-Za-z]?\d[\d\-]{1,6}", text or "")
+    out = set()
+    for token in re.findall(r"[A-Za-z0-9\-]+", text or ""):
+        digits = re.sub(r"\D", "", token)
+        if not digits:
+            continue
+        # 含字母且数字部分较长的串（如 FW2026092901）是订单号/编号，不参与寝室号比对
+        if re.search(r"[A-Za-z]", token) and len(digits) > 4:
+            continue
+        # 只保留 3–4 位候选，避免订单号、手机号混入
+        if 3 <= len(digits) <= 4:
+            out.add(digits)
+    return sorted(out)
+
+
+def _levenshtein(a: str, b: str) -> int:
+    """编辑距离（用于识别 OCR 误读：如 502 被读成 50Z / 5O2 / S02）。"""
+    if a == b:
+        return 0
+    la, lb = len(a), len(b)
+    prev = list(range(lb + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[lb]
+
+
+def judge_room_mismatch(expected: str, ocr_numbers: list[str]) -> tuple[bool, str]:
+    """区分「没读到」与「读到但不符」，并把疑似 OCR 误读降级为转人工。
+
+    返回 (是否确定不一致, 说明)：
+    - 没读到 → 不判不一致（走缺字 +10 分支）
+    - 读到且一致 → 不判不一致
+    - 读到但编辑距离很近（≤1）→ 疑似误读，转人工，不判不一致
+    - 读到且明显不同 → 判不一致（实际送错房间，计高风险）
+    """
+    if not expected or not ocr_numbers:
+        return False, "未读到寝室号，不判不一致"
+    if expected in ocr_numbers:
+        return False, "寝室号一致"
+    for n in ocr_numbers:
+        # 只有「缺位/多位」（长度与订单号不同）才像 OCR 误读；
+        # 同长度但数字不同（如 503 vs 502）是真实不同房间，必须判不符。
+        if _levenshtein(expected, n) <= 1 and len(n) != len(expected):
+            return False, f"疑似 OCR 误读（识别为 {n}，订单为 {expected}），转人工复核"
+    return True, f"识别到 {'、'.join(ocr_numbers)}，与订单寝室号 {expected} 不符"
+
+
 def audit_image(
     data: bytes,
     expected_order_no: str = "",
@@ -114,6 +172,13 @@ def audit_image(
             result["ocr_text"] = ocr_text[:200]
             result["has_order_no"] = bool(expected_order_no and expected_order_no in ocr_text)
             result["has_room"] = bool(expected_room and expected_room in ocr_text)
+            # 保留实际识别到的号码，并区分「没读到」与「读到但不符」
+            result["ocr_room_nos"] = _extract_room_numbers(ocr_text)
+            mismatch, mismatch_reason = judge_room_mismatch(expected_room, result["ocr_room_nos"])
+            result["room_mismatch"] = mismatch
+            if mismatch or mismatch_reason.startswith("疑似"):
+                result["room_mismatch_reason"] = mismatch_reason
+                review_reasons.append(mismatch_reason)
             if expected_order_no and expected_order_no not in ocr_text:
                 review_reasons.append("照片中未识别到清晰的外卖单号")
             if expected_room and expected_room not in ocr_text:

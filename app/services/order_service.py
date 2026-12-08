@@ -7,7 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
-from ..constants import ORDER_STATUS_FLOW, STATUS_TO_NODE
+DORM_DELIVERY_SLA_MINUTES = 30  # 到楼下站点后必须在此时间内送到寝
+
+from ..constants import DELIVERY_ROLES, ORDER_STATUS_FLOW, STATUS_TO_NODE
 from .building_service import normalize_building, same_building
 from .risk_service import assess_risk
 
@@ -60,12 +62,40 @@ def list_orders(db: Session, status: str | None = None, keyword: str | None = No
             (models.Order.order_no.like(like))
             | (models.Order.customer_name.like(like))
             | (models.Order.dorm_building.like(like))
+            | (models.Order.dorm_room.like(like))
+            | (models.Order.customer_phone.like(like))
             | (models.Order.vendor_name.like(like))
         )
     if current:
         uid, role = current
-        if role == "rider":
-            stmt = stmt.where(models.Order.rider_user_id == uid)
+        if role in DELIVERY_ROLES:
+            user = db.get(models.User, uid)
+            mine = models.Order.rider_user_id == uid
+            if role == "driver":
+                # 运输车师傅：只看自己这一车（vehicle_trips.order_ids）的订单
+                trip_ids: set[int] = set()
+                if user is not None and user.name:
+                    trips = db.scalars(
+                        select(models.VehicleTrip).where(
+                            models.VehicleTrip.driver_name == user.name
+                        )
+                    ).all()
+                    for t in trips:
+                        for oid in (t.order_ids or []):
+                            try:
+                                trip_ids.add(int(oid))
+                            except (TypeError, ValueError):
+                                continue
+                cond = mine
+                if trip_ids:
+                    cond = cond | models.Order.id.in_(trip_ids)
+                stmt = stmt.where(cond)
+            else:
+                # 楼下站点人员：只看自己负责楼栋的订单（负责楼栋在个人中心绑定）
+                cond = mine
+                if user is not None and user.dorm_building:
+                    cond = cond | (models.Order.dorm_building == user.dorm_building)
+                stmt = stmt.where(cond)
         elif role == "student":
             user = db.get(models.User, uid)
             if user and user.dorm_building and user.dorm_room and user.name:
@@ -82,6 +112,9 @@ def list_orders(db: Session, status: str | None = None, keyword: str | None = No
 
 def _upsert_status(db: Session, order: models.Order, status: str) -> None:
     """确保状态只前进不倒退。"""
+    if status == "arrived_site" and order.expected_delivery_at is None:
+        # 限时送到寝：到站即开始计时（超时由 check_timeouts 判定）
+        order.expected_delivery_at = datetime.now() + timedelta(minutes=DORM_DELIVERY_SLA_MINUTES)
     flow = ORDER_STATUS_FLOW
     cur_idx = flow.index(order.status) if order.status in flow else -1
     new_idx = flow.index(status) if status in flow else cur_idx
@@ -99,6 +132,10 @@ def update_status(
     note: str = "",
     vehicle_id: str = "",
     location_only: bool = False,
+    location_source: str = "manual",
+    indoor_building: str = "",
+    indoor_floor: str = "",
+    indoor_room: str = "",
 ) -> models.Order:
     order = get_order(db, order_id)
     if order is None:
@@ -120,23 +157,40 @@ def update_status(
     # 状态流转自动生成轨迹节点
     node_type = STATUS_TO_NODE.get(status)
     if node_type:
+        node_lon, node_lat = longitude, latitude
+        indoor_note = ""
+        if indoor_building:
+            # 室内定位：楼道内 GPS 失效，改用楼栋坐标 + 楼层/寝室描述
+            from .dispatch_service import _coords
+
+            node_lon, node_lat = _coords(indoor_building)
+            indoor_note = "室内定位：" + " ".join(
+                x for x in [indoor_building, indoor_floor, indoor_room] if x
+            )
         db.add(
             models.DeliveryNode(
                 order_id=order.id,
                 node_type=node_type,
                 occurred_at=datetime.now(),
-                longitude=longitude,
-                latitude=latitude,
+                longitude=node_lon,
+                latitude=node_lat,
                 courier_name=courier_name,
                 vehicle_id=vehicle_id,
-                note=note,
+                location_source=location_source,
+                note=(note + (" · " + indoor_note if indoor_note else "")),
             )
         )
+
         if status == "delivered":
             order.delivered_at = datetime.now()
 
     db.commit()
     db.refresh(order)
+
+    # 关键节点缺证检查与风险预警：不阻断流程，只记录并定向通知管理员
+    from . import risk_monitor_service
+    risk_monitor_service.check_order_risk(db, order)
+
     return order
 
 

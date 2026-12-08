@@ -37,7 +37,7 @@ def test_student_role_is_403() -> None:
 
 def test_rider_role_is_403() -> None:
     dependency = require_role("admin")
-    token = make_token(3, "rider")
+    token = make_token(3, "driver")
     with pytest.raises(HTTPException) as excinfo:
         dependency(x_auth_token=token)
     assert excinfo.value.status_code == 403
@@ -50,8 +50,8 @@ def test_admin_role_is_allowed() -> None:
 
 
 def test_multi_role_accepts_each_listed_role() -> None:
-    dependency = require_role("admin", "rider")
-    assert dependency(x_auth_token=make_token(3, "rider")) == (3, "rider")
+    dependency = require_role("admin", "driver")
+    assert dependency(x_auth_token=make_token(3, "driver")) == (3, "driver")
     with pytest.raises(HTTPException) as excinfo:
         dependency(x_auth_token=make_token(2, "student"))
     assert excinfo.value.status_code == 403

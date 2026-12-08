@@ -20,6 +20,7 @@ def add_node(
     vehicle: str = "",
     note: str = "",
     occurred_at: datetime | None = None,
+    location_source: str = "manual",
 ) -> models.DeliveryNode:
     node = models.DeliveryNode(
         order_id=order_id,
@@ -29,6 +30,7 @@ def add_node(
         latitude=lat,
         courier_name=courier,
         vehicle_id=vehicle,
+        location_source=location_source,
         note=note,
     )
     db.add(node)
@@ -53,6 +55,7 @@ def get_trajectory(db: Session, order_id: int) -> list[dict]:
                 "id": n.id,
                 "node_type": n.node_type,
                 "node_label": NODE_LABELS.get(n.node_type, n.node_type),
+                "location_source": n.location_source or "manual",
                 "occurred_at": n.occurred_at.isoformat(),
                 "longitude": n.longitude,
                 "latitude": n.latitude,

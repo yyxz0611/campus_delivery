@@ -35,38 +35,38 @@ def _mk_user(db, name, phone, role, dorm_building="", dorm_room=""):
 
 def test_same_event_has_role_specific_content(db):
     student = _mk_user(db, "通知学生", "13600000001", "student", "梅园1栋", "512")
-    rider = _mk_user(db, "通知骑手", "13600000002", "rider")
+    rider = _mk_user(db, "通知配送员", "13600000002", "driver")
     order = _mk_order(db, "FWNOTI001", "通知学生", "梅园1栋", "512", rider_user_id=rider.id)
 
     notification_service.notify_for_order(
         db, order, "订单录入", "默认文案",
         event_type="order_created",
         variants={
-            "admin": ("订单录入", "管理员视角：订单 FWNOTI001 由学生 通知学生 与骑手 通知骑手 录入"),
-            "rider": ("订单录入", "骑手视角：你的订单 FWNOTI001 已成功录入"),
-            "student": ("订单录入", "学生视角：骑手 通知骑手 录入了你的订单 FWNOTI001"),
+            "admin": ("订单录入", "管理员视角：订单 FWNOTI001 由学生 通知学生 与骑手 通知配送员 录入"),
+            "driver": ("订单录入", "配送车视角：你的订单 FWNOTI001 已成功录入"),
+            "student": ("订单录入", "学生视角：骑手 通知配送员 录入了你的订单 FWNOTI001"),
         },
         include_rider=True,
     )
 
     admin_hist = notification_service.history(db, role="admin", user_id=0)
-    rider_hist = notification_service.history(db, role="rider", user_id=rider.id)
+    rider_hist = notification_service.history(db, role="driver", user_id=rider.id)
     student_hist = notification_service.history(db, role="student", user_id=student.id)
 
     assert any("管理员视角" in n["content"] for n in admin_hist)
-    assert any("骑手视角" in n["content"] for n in rider_hist)
+    assert any("配送车视角" in n["content"] for n in rider_hist)
     assert any("学生视角" in n["content"] for n in student_hist)
 
     student_contents = " ".join(n["content"] for n in student_hist)
     assert "管理员视角" not in student_contents
-    assert "骑手视角" not in student_contents
+    assert "配送车视角" not in student_contents
     rider_contents = " ".join(n["content"] for n in rider_hist)
     assert "学生视角" not in rider_contents
 
 
 def test_student_cannot_see_photo_audit(db):
     student = _mk_user(db, "审图学生", "13600000003", "student", "梅园1栋", "512")
-    rider = _mk_user(db, "审图骑手", "13600000004", "rider")
+    rider = _mk_user(db, "审图配送员", "13600000004", "driver")
     order = _mk_order(db, "FWNOTI002", "审图学生", "梅园1栋", "512", rider_user_id=rider.id)
 
     notification_service.notify(db, order.id, "照片审核审核不通过", "管理员可见",
@@ -77,7 +77,7 @@ def test_student_cannot_see_photo_audit(db):
     student_hist = notification_service.history(db, role="student", user_id=student.id)
     assert not any("照片审核" in n["title"] for n in student_hist)
 
-    rider_hist = notification_service.history(db, role="rider", user_id=rider.id)
+    rider_hist = notification_service.history(db, role="driver", user_id=rider.id)
     assert any("照片审核" in n["title"] for n in rider_hist)
 
     admin_hist = notification_service.history(db, role="admin", user_id=0)
@@ -85,15 +85,15 @@ def test_student_cannot_see_photo_audit(db):
 
 
 def test_rider_only_sees_own_order_notifications(db):
-    rider_a = _mk_user(db, "骑手甲", "13600000005", "rider")
-    rider_b = _mk_user(db, "骑手乙", "13600000006", "rider")
+    rider_a = _mk_user(db, "配送员甲", "13600000005", "driver")
+    rider_b = _mk_user(db, "配送员乙", "13600000006", "driver")
     order_a = _mk_order(db, "FWNOTI003A", "学生甲", "梅园1栋", "512", rider_user_id=rider_a.id)
     order_b = _mk_order(db, "FWNOTI003B", "学生乙", "竹园1栋", "503", rider_user_id=rider_b.id)
 
-    notification_service.notify(db, order_a.id, "A单专属消息", "A", target_role="rider")
-    notification_service.notify(db, order_b.id, "B单专属消息", "B", target_role="rider")
+    notification_service.notify(db, order_a.id, "A单专属消息", "A", target_role="driver")
+    notification_service.notify(db, order_b.id, "B单专属消息", "B", target_role="driver")
 
-    hist_a = notification_service.history(db, role="rider", user_id=rider_a.id)
+    hist_a = notification_service.history(db, role="driver", user_id=rider_a.id)
     titles = [n["title"] for n in hist_a]
     assert "A单专属消息" in titles
     assert "B单专属消息" not in titles

@@ -1,0 +1,3425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>致远居 6 栋 · 三维建筑数字孪生</title>
+    <style>
+        :root {
+            --primary: #4de3ff;
+            --primary-soft: rgba(77, 227, 255, 0.16);
+            --accent: #38e5c5;
+            --warn: #ffd17a;
+            --text: #e8f5ff;
+            --muted: #84a5c8;
+            --line: rgba(77, 227, 255, 0.22);
+            --panel: rgba(5, 16, 38, 0.78);
+            --panel-solid: rgba(6, 20, 46, 0.92);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            color: var(--text);
+            background:
+                radial-gradient(ellipse 85% 65% at 48% 12%, #0e2d62 0%, rgba(7, 24, 56, 0.15) 56%, rgba(2, 9, 24, 0) 78%),
+                radial-gradient(ellipse 70% 55% at 50% 98%, #09204a 0%, rgba(3, 11, 28, 0) 68%),
+                linear-gradient(180deg, #040e24 0%, #020817 100%);
+        }
+
+        #app {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+        }
+
+        #stage {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            cursor: grab;
+        }
+
+        #stage:active {
+            cursor: grabbing;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 顶部标题 HUD */
+        .hud {
+            position: absolute;
+            left: 24px;
+            top: 20px;
+            z-index: 15;
+            pointer-events: none;
+            max-width: 520px;
+        }
+
+        .hud-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .hud h1 {
+            margin: 0;
+            font-size: 19px;
+            font-weight: 600;
+            letter-spacing: 0.8px;
+            color: #eef9ff;
+            text-shadow: 0 0 22px rgba(77, 227, 255, 0.45);
+        }
+
+        .hud .badge {
+            padding: 2px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            letter-spacing: 0.4px;
+            color: #96f0ff;
+            background: rgba(20, 88, 138, 0.45);
+            border: 1px solid rgba(77, 227, 255, 0.4);
+            backdrop-filter: blur(8px);
+        }
+
+        .hud .sub {
+            margin-top: 6px;
+            font-size: 11.5px;
+            color: var(--muted);
+            line-height: 1.65;
+        }
+
+        /* 顶部精度模式切换胶囊 */
+        .mode-bar {
+            position: absolute;
+            top: 20px;
+            right: 24px;
+            z-index: 25;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px;
+            border-radius: 12px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 32px rgba(0, 8, 24, 0.45);
+        }
+
+        .mode-bar button {
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--muted);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.18s ease;
+            font-family: inherit;
+            white-space: nowrap;
+        }
+
+        .mode-bar button:hover {
+            color: var(--text);
+            background: rgba(77, 227, 255, 0.08);
+        }
+
+        .mode-bar button.on {
+            color: #e6fbff;
+            background: rgba(34, 152, 206, 0.36);
+            border-color: rgba(77, 227, 255, 0.58);
+            box-shadow: 0 0 14px rgba(77, 227, 255, 0.22) inset;
+        }
+
+        /* 左侧竖向快速楼层选择器 */
+        .floor-rail {
+            position: absolute;
+            left: 24px;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding: 6px;
+            border-radius: 12px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 28px rgba(0, 8, 24, 0.45);
+        }
+
+        .floor-rail button {
+            width: 44px;
+            height: 34px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            background: rgba(8, 30, 62, 0.5);
+            color: var(--muted);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.18s ease;
+            font-family: inherit;
+        }
+
+        .floor-rail button:hover {
+            color: var(--text);
+            border-color: rgba(77, 227, 255, 0.4);
+        }
+
+        .floor-rail button.active {
+            color: #ecfcff;
+            background: rgba(34, 166, 220, 0.36);
+            border-color: var(--primary);
+            box-shadow: 0 0 14px rgba(77, 227, 255, 0.28);
+        }
+
+        .floor-rail .sep {
+            height: 1px;
+            background: var(--line);
+            margin: 2px 4px;
+        }
+
+        /* 底部工具栏 */
+        .tools {
+            position: absolute;
+            left: 24px;
+            bottom: 20px;
+            z-index: 25;
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            align-items: center;
+            padding: 6px 8px;
+            border-radius: 12px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 28px rgba(0, 8, 24, 0.45);
+        }
+
+        .tools button,
+        .side button {
+            background: rgba(8, 30, 62, 0.72);
+            color: #c9e6ff;
+            border: 1px solid rgba(77, 227, 255, 0.2);
+            border-radius: 8px;
+            padding: 6px 11px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.18s ease;
+            font-family: inherit;
+        }
+
+        .tools button:hover,
+        .side button:hover {
+            border-color: var(--primary);
+            color: #ffffff;
+            background: rgba(24, 96, 146, 0.45);
+        }
+
+        .tools button.on,
+        .side button.on {
+            background: rgba(38, 174, 224, 0.32);
+            border-color: var(--primary);
+            color: #e8fcff;
+            box-shadow: 0 0 12px rgba(77, 227, 255, 0.22) inset;
+        }
+
+        .tools .divider {
+            width: 1px;
+            height: 18px;
+            background: var(--line);
+            margin: 0 2px;
+        }
+
+        /* 右侧信息与控制侧边栏 */
+        .side {
+            width: 308px;
+            border-left: 1px solid var(--line);
+            background: var(--panel-solid);
+            backdrop-filter: blur(14px);
+            padding: 18px 16px 24px;
+            overflow-y: auto;
+            z-index: 30;
+            transition: width 0.24s ease, padding 0.24s ease, opacity 0.2s ease;
+        }
+
+        .side.collapsed {
+            width: 0;
+            padding-left: 0;
+            padding-right: 0;
+            border-left: none;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .side::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .side::-webkit-scrollbar-thumb {
+            background: rgba(77, 227, 255, 0.28);
+            border-radius: 3px;
+        }
+
+        .side-section {
+            margin-bottom: 16px;
+            padding-bottom: 14px;
+            border-bottom: 1px solid rgba(77, 227, 255, 0.14);
+        }
+
+        .side-section:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+
+        .side h3 {
+            margin: 0 0 8px;
+            font-size: 12px;
+            color: #8cc8e8;
+            font-weight: 600;
+            letter-spacing: 1.2px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .search-row {
+            display: flex;
+            gap: 6px;
+        }
+
+        .search-row input {
+            flex: 1;
+            background: rgba(6, 24, 52, 0.85);
+            border: 1px solid rgba(77, 227, 255, 0.28);
+            border-radius: 8px;
+            padding: 6px 10px;
+            color: var(--text);
+            font-size: 12px;
+            outline: none;
+            font-family: inherit;
+        }
+
+        .search-row input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 10px rgba(77, 227, 255, 0.2);
+        }
+
+        .floor-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+
+        .floor-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+            padding: 7px 9px !important;
+        }
+
+        .floor-btn .n {
+            font-size: 13px;
+            font-weight: 700;
+            color: #e8f7ff;
+        }
+
+        .floor-btn .d {
+            font-size: 10px;
+            color: var(--muted);
+        }
+
+        .floor-btn.active {
+            background: rgba(38, 174, 224, 0.28);
+            border-color: var(--primary);
+            box-shadow: 0 0 14px rgba(77, 227, 255, 0.22) inset;
+        }
+
+        .slider-row {
+            margin: 10px 0 4px;
+            font-size: 11.5px;
+            color: var(--muted);
+        }
+
+        .slider-row input[type="range"] {
+            width: 100%;
+            margin-top: 4px;
+            accent-color: var(--primary);
+            cursor: pointer;
+        }
+
+        .slider-row .v {
+            float: right;
+            color: var(--primary);
+            font-variant-numeric: tabular-nums;
+            font-weight: 600;
+        }
+
+        #detail {
+            font-size: 12px;
+            line-height: 1.85;
+            min-height: 108px;
+            background: rgba(8, 28, 58, 0.55);
+            border: 1px solid rgba(77, 227, 255, 0.2);
+            border-radius: 10px;
+            padding: 10px 12px;
+        }
+
+        #detail h4 {
+            margin: 0 0 6px;
+            font-size: 14px;
+            color: var(--warn);
+            font-weight: 600;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #detail .tag {
+            font-size: 10px;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: rgba(56, 229, 197, 0.16);
+            border: 1px solid rgba(56, 229, 197, 0.4);
+            color: #88ffea;
+            font-weight: 500;
+        }
+
+        #detail .row {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        #detail .k {
+            color: var(--muted);
+            flex-shrink: 0;
+        }
+
+        #detail .row span:last-child {
+            text-align: right;
+            color: #e4f4ff;
+        }
+
+        .legend {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 10px;
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        .legend div {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend i {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+
+        /* 折叠抽屉（楼梯参数微调） */
+        details.drawer {
+            border: 1px solid rgba(77, 227, 255, 0.2);
+            border-radius: 10px;
+            background: rgba(6, 22, 48, 0.55);
+            padding: 8px 10px;
+        }
+
+        details.drawer summary {
+            cursor: pointer;
+            font-size: 12px;
+            color: #8cd8f5;
+            font-weight: 600;
+            list-style: none;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        details.drawer summary::after {
+            content: '展开';
+            font-size: 10.5px;
+            color: var(--muted);
+            font-weight: 400;
+        }
+
+        details.drawer[open] summary::after {
+            content: '收起';
+        }
+
+        .stair-card {
+            border: 1px solid rgba(77, 227, 255, 0.18);
+            border-radius: 8px;
+            padding: 8px 9px;
+            margin-top: 8px;
+            background: rgba(4, 16, 38, 0.65);
+        }
+
+        .stair-card .t {
+            font-size: 11.5px;
+            color: #8ceeff;
+            font-weight: 600;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+
+        .stair-card .t .id {
+            color: var(--muted);
+            font-weight: 400;
+        }
+
+        .turn-row {
+            display: flex;
+            gap: 4px;
+            margin-top: 6px;
+        }
+
+        .turn-row button {
+            flex: 1;
+            padding: 3px 0;
+            font-size: 10.5px;
+        }
+
+        .note {
+            font-size: 10.5px;
+            color: #6b88a8;
+            line-height: 1.75;
+        }
+
+        /* 指南针与交互提示 */
+        .compass {
+            position: absolute;
+            right: 20px;
+            bottom: 20px;
+            z-index: 15;
+            pointer-events: none;
+            text-align: right;
+            font-size: 10.5px;
+            color: #5c7ea2;
+            line-height: 1.7;
+        }
+
+        .compass .north {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 8px;
+            margin-bottom: 4px;
+            border-radius: 999px;
+            border: 1px solid rgba(77, 227, 255, 0.25);
+            background: rgba(6, 20, 44, 0.65);
+            color: #8beeff;
+            font-size: 10.5px;
+        }
+
+        #loading {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            background: rgba(3, 10, 26, 0.85);
+            color: #9be8ff;
+            font-size: 13px;
+            z-index: 50;
+            transition: opacity 0.3s ease;
+        }
+
+        #loading.hide {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* 路由内嵌精简模式 (?embed=1) */
+        body.embed .hud .sub {
+            display: none;
+        }
+
+        body.embed .hud h1 {
+            font-size: 16px;
+        }
+
+        @media (max-width: 900px) {
+            .side {
+                position: absolute;
+                right: 0;
+                top: 0;
+                bottom: 0;
+                width: 280px;
+            }
+
+            .mode-bar {
+                top: auto;
+                bottom: 72px;
+                right: 16px;
+            }
+
+            .floor-rail {
+                left: 12px;
+            }
+        }
+    
+        /* ============ 数据源面板（对接 /api/spaces） ============ */
+        .multi-summary {
+            display: none; padding: 8px 10px; margin-bottom: 8px; border-radius: 7px;
+            background: rgba(255, 192, 97, .14); border: 1px solid rgba(255, 192, 97, .38);
+            font-size: 12px; color: #ffd9a0; line-height: 1.7;
+        }
+        .multi-summary b { display: block; color: #ffc061; font-size: 13px; }
+        .multi-summary span { opacity: .85; }
+        .floor-btn { position: relative; }
+        .floor-btn .fcnt {
+            display: none; position: absolute; top: -5px; right: -5px;
+            min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px;
+            background: #ffc061; color: #3a2500; font-size: 10px; font-weight: 700;
+            align-items: center; justify-content: center;
+        }
+        .floor-btn.has-todo { border-color: rgba(255, 192, 97, .65); }
+        .back-sys {
+            display:none; align-items:center; gap:6px; margin-bottom:10px;
+            padding:6px 10px; border-radius:7px; font-size:12px; text-decoration:none;
+            color:#bff0ff; background:rgba(58,200,234,.14); border:1px solid rgba(58,200,234,.35);
+        }
+        .back-sys:hover { background:rgba(58,200,234,.24); }
+        .back-sys.on { display:inline-flex; }
+        .ds-panel { border:1px solid rgba(58,200,234,.3); border-radius:8px; padding:9px 10px; background:rgba(6,24,48,.55); }
+        .ds-row { display:flex; gap:6px; align-items:center; margin-top:6px; }
+        .ds-row label { font-size:10.5px; color:#8aa3c0; min-width:44px; }
+        .ds-panel input[type=text], .ds-panel input[type=search], .ds-panel select {
+            flex:1; min-width:0; background:rgba(2,12,30,.85); color:#e6f2ff;
+            border:1px solid rgba(58,200,234,.28); border-radius:6px; padding:4px 7px; font-size:11px;
+            font-family:inherit;
+        }
+        .ds-panel button {
+            background:rgba(6,30,60,.88); color:#e6f2ff; border:1px solid rgba(58,200,234,.3);
+            border-radius:6px; padding:4px 9px; font-size:11px; cursor:pointer; font-family:inherit;
+        }
+        .ds-panel button:hover { border-color:#3ac8ea; color:#bff0ff; }
+        .ds-panel button.on { background:rgba(58,200,234,.3); border-color:#3ac8ea; }
+        .ds-status { margin-top:7px; font-size:10.5px; line-height:1.6; color:#8aa3c0; }
+        .ds-status.ok { color:#7fe0b0; }
+        .ds-status.warn { color:#ffd98a; }
+        .ds-status.err { color:#ff9a9a; }
+        .ds-badge {
+            display:inline-block; padding:1px 7px; border-radius:9px; font-size:10px;
+            border:1px solid rgba(255,217,138,.4); color:#ffd98a; background:rgba(255,217,138,.1);
+        }
+        .ds-badge.ok { border-color:rgba(127,224,176,.45); color:#7fe0b0; background:rgba(127,224,176,.1); }
+
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <div id="stage">
+            <div class="hud">
+                <div class="hud-title">
+                    <h1>致远居 6 栋 · 三维数字孪生</h1>
+                    <span class="badge">山字形 · 6F · 消防 / 户型 / 施工图</span>
+                </div>
+                <div class="sub">
+                    三竖廊 + 南端横廊 + 底部公共功能带 · 疏散区 4.0m 净空 · 支持整栋与单层高精度剖视
+                </div>
+            </div>
+
+            <!-- 精度模式一键切换 -->
+            <div class="mode-bar" id="mode-bar">
+                <button data-mode="arch" class="on">建筑外观</button>
+                <button data-mode="evac">消防疏散</button>
+                <button data-mode="unit">户型详图</button>
+                <button data-mode="cad">施工图 CAD</button>
+                <button id="btn-panel" class="on" title="展开/收起右侧属性面板">面板</button>
+            </div>
+
+            <!-- 左侧快捷楼层切换条 -->
+            <div class="floor-rail" id="floor-rail"></div>
+
+            <!-- 底部常用工具 -->
+            <div class="tools">
+                <button id="btn-reset">重置视角</button>
+                <button id="btn-spin" class="on">自动旋转</button>
+                <button id="btn-top">俯视单层</button>
+                <button id="btn-explode">层间合并</button>
+                <div class="divider"></div>
+                <button id="btn-stairs" class="on">楼梯</button>
+                <button id="btn-walls" class="on">隔墙</button>
+                <button id="btn-doors" class="on">房门</button>
+                <button id="btn-labels" class="on">房号</button>
+                <button id="btn-furniture">户型家具</button>
+                <button id="btn-evac">疏散路径</button>
+                <button id="btn-cad">CAD 轴网</button>
+            </div>
+
+            <div class="compass">
+                <div class="north">▲ N 北（竖廊方向）</div><br />
+                左键拖拽旋转 · 滚轮缩放 · 右键平移 · 点击房间查疏散路线
+            </div>
+
+            <div id="loading">
+                <div>正在构建致远居 6 栋三维场景…</div>
+            </div>
+        </div>
+
+        <aside class="side" id="side">
+        <div class="side-section" style="padding-bottom:0;border-bottom:none">
+            <a id="back-sys" class="back-sys" href="/">← 返回系统</a>
+        </div>
+
+        <div class="side-section">
+                <h3>
+                    <span>数据源</span>
+                    <span id="ds-badge" class="ds-badge">内置几何</span>
+                </h3>
+                <div class="ds-panel">
+                    <div class="ds-row">
+                        <label>后端</label>
+                        <input id="ds-base" type="text" value="" placeholder="留空=同源，如 http://127.0.0.1:8812" />
+                    </div>
+                    <div class="ds-row">
+                        <label>Token</label>
+                        <input id="ds-token" type="text" value="" placeholder="x-auth-token（登录后复制）" />
+                    </div>
+                    <div class="ds-row">
+                        <label>楼栋</label>
+                        <select id="ds-building"><option value="致远居6栋">致远居6栋</option></select>
+                        <button id="ds-btn-buildings" title="拉取楼栋列表">楼栋</button>
+                    </div>
+                    <div class="ds-row">
+                        <button id="ds-btn-load" class="on">接入接口数据</button>
+                        <button id="ds-btn-local">用内置几何</button>
+                    </div>
+                    <div class="ds-row">
+                        <button id="ds-btn-tasks">拉本层待送任务</button>
+                    </div>
+                    <div id="ds-status" class="ds-status">当前使用内置几何（离线可用）。接入接口后房号与点位来自 room_spots。</div>
+                </div>
+            </div>
+
+            <div class="side-section">
+                <h3>快速定位寝室</h3>
+                <div class="search-row">
+                    <input id="room-search" type="search" autocomplete="off" placeholder="输入房号，如 6501 / 6485 / 洗衣房" />
+                    <button id="btn-search">定位</button>
+                </div>
+            </div>
+
+            <div class="side-section" style="padding-bottom:0;border-bottom:none">
+                <div id="multi-summary" class="multi-summary"></div>
+            </div>
+
+            <div class="side-section">
+                <h3>
+                    <span>楼层切换</span>
+                    <button id="btn-all-floors" style="padding:2px 8px;font-size:10.5px;">整栋 6 层</button>
+                </h3>
+                <div class="floor-grid" id="floors"></div>
+            </div>
+
+            <div class="side-section">
+                <h3>选中空间信息</h3>
+                <div id="detail"></div>
+            </div>
+
+            <div class="side-section">
+                <h3>三维空间参数</h3>
+                <div class="slider-row">
+                    层间展开距离 <span class="v" id="gapv">2.8 m</span>
+                    <input id="gap" type="range" min="0" max="6.5" step="0.1" value="2.8" />
+                </div>
+                <div class="slider-row">
+                    标准层高 <span class="v" id="fhv">3.0 m</span>
+                    <input id="fh" type="range" min="2.2" max="4.5" step="0.1" value="3.0" />
+                </div>
+                <div class="slider-row">
+                    隔墙高度 <span class="v" id="whv">2.3 m</span>
+                    <input id="wallh" type="range" min="1.0" max="2.6" step="0.1" value="2.3" />
+                </div>
+            </div>
+
+            <div class="side-section">
+                <h3>图例</h3>
+                <div class="legend">
+                    <div><i style="background:#124c78;border:1px solid #5ee6ff"></i>实心楼板 / 房间底板</div>
+                    <div><i style="background:#2ec4e8;border:1px solid #9cf4ff"></i>浅蓝竖廊 / 横直廊道</div>
+                    <div><i style="background:#348fbe;border:1px solid #8eeeff"></i>实心建筑隔墙</div>
+                    <div><i style="background:#091624;border:1px solid #4de3ff"></i>深色实心房门</div>
+                    <div><i style="background:#28bfa8;border:1px solid #84fff4"></i>实心楼梯（下层上至本层）</div>
+                    <div><i style="background:#966d3b;border:1px solid #ffe09a"></i>底部公共功能带</div>
+                    <div><i style="background:#2ee8a0"></i>消防疏散流线 / EXIT</div>
+                    <div><i style="background:#ffba49"></i>当前高亮定位房间</div>
+                </div>
+            </div>
+
+            <div class="side-section">
+                <details class="drawer">
+                    <summary>楼梯参数微调与配置导出</summary>
+                    <div id="stairs"></div>
+                    <button id="btn-export-cfg" style="width:100%;margin-top:8px;">复制当前楼梯 JSON 参数</button>
+                </details>
+            </div>
+
+            <div class="side-section">
+                <div class="note">
+                    • 4F（64xx）与 5F（65xx）按实拍手绘图与采样数据精确对齐：三翼结构完全同构（楼梯侧 1 梯 + 14 间寝室，对侧 13 间寝室，单层共 81 间寝室）。<br />
+                    • 三座楼梯所在楼板均已完整开洞，梯段由下一层升至本层且上端与浅蓝竖廊平齐：西楼梯朝西正对 6x01，中楼梯朝东正对 6x30（左竖廊、右横廊），东楼梯朝东正对 6x79（左竖廊、右横廊）。<br />
+                    • 底部功能带位于南端横直廊道下方：西侧为洗衣房 / 6x40 / 6x89 / 6x88，东侧为 6x85 自习室 / 洗衣房；两处 4.0m 室外疏散区保持净空。<br />
+                    • 支持路由参数：<code>?floor=4&amp;view=plan</code>、<code>?floor=5&amp;room=6579&amp;mode=evac&amp;embed=1</code> 及 <code>postMessage</code> 联动。
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        /* =========================================================================
+         * 1. Three.js 动态加载器：优先项目本地 lib/three.min.js，不可用时自动降级 CDN
+         * ========================================================================= */
+        (function loadThree(urls, idx, onReady) {
+            if (window.THREE) { onReady(); return; }
+            if (idx >= urls.length) {
+                document.getElementById('loading').innerHTML =
+                    '<div style="color:#ff9b9b;text-align:center;line-height:1.8">' +
+                    '未能加载 Three.js（请确认存在 <code>lib/three.min.js</code> 或网络连接正常）</div>';
+                return;
+            }
+            const s = document.createElement('script');
+            s.src = urls[idx];
+            s.onload = () => (window.THREE ? onReady() : loadThree(urls, idx + 1, onReady));
+            s.onerror = () => loadThree(urls, idx + 1, onReady);
+            document.head.appendChild(s);
+        })([
+            'lib/three.min.js',
+            '/static/lib/three.min.js',
+            'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js',
+            'https://unpkg.com/three@0.128.0/build/three.min.js',
+            'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'
+        ], 0, initDigitalTwin);
+
+        /* =========================================================================
+         * 2. 主程序入口
+         * ========================================================================= */
+        function initDigitalTwin() {
+            /* ---------- 建筑几何数据（致远居 6 栋 · 按 4F 手绘平面图 + 5F 采样 1:1 对齐） ---------- */
+            const BAY_D = 28.0 / 15; // 1.8667 m，三翼统一 15 模数（楼梯侧 1 梯 + 14 房，对侧 13 房）
+
+            /* 按统一结构自动生成 5F 基线 81 间寝室（4F 自动 -100 与手绘平面图逐间对应） */
+            function generateBaseRoomsFloor5() {
+                const list = [];
+                // holes：留给阳台的格位（这些 level 不放房间，房间自动顺延到后面）
+                const pushCol = (cid, side, x0, x1, doorX, startLevel, nos, holes) => {
+                    const skip = new Set(holes || []);
+                    let cur = startLevel;
+                    nos.forEach((no) => {
+                        while (skip.has(cur)) cur++;   // 跳过阳台格
+                        const level = cur;             // level 1 紧邻横廊 z=28.8，逐级向北递减
+                        cur++;
+                        const z1 = Number((28.8 - (level - 1) * BAY_D).toFixed(3));
+                        const z0 = Number((28.8 - level * BAY_D).toFixed(3));
+                        const cz = Number(((z0 + z1) / 2).toFixed(3));
+                        list.push({
+                            no: String(no), cid, side, seq: nos.indexOf(no) + 1, level,
+                            x0, x1, z0, z1, cx: (x0 + x1) / 2, cz,
+                            w: x1 - x0, d: Number((z1 - z0).toFixed(3)),
+                            door_x: doorX, door_z: cz
+                        });
+                    });
+                };
+
+                /* 每列统一 15 格（15 × 1.8667 = 28.0m）。
+                   楼梯占 1 格、阳台占 2 格（统一在第 7、8 格），其余为房间。
+                   阳台位置按现场布局：C1 在左列、C2 / C3 在右列。 */
+                const BALCONY_LEVELS = [7, 8];
+
+                // 西楼道 C1：西侧 13 间 + 阳台(7,8)；东侧 level 1 为西楼梯 S1，level 2..15 为 14 间
+                const c1L = []; for (let n = 6501; n <= 6525; n += 2) c1L.push(n);
+                const c1R = []; for (let n = 6502; n <= 6528; n += 2) c1R.push(n);
+                pushCol('C1', 'L', 0.0, 3.0, 3.0, 1, c1L, BALCONY_LEVELS);
+                pushCol('C1', 'R', 5.0, 8.0, 5.0, 2, c1R);
+
+                // 中楼道 C2：西侧 level 1 为中楼梯 S2，level 2..15 为 14 间；东侧 13 间 + 阳台(7,8)
+                const c2L = []; for (let n = 6527; n <= 6553; n += 2) c2L.push(n);
+                const c2R = []; for (let n = 6530; n <= 6554; n += 2) c2R.push(n);
+                pushCol('C2', 'L', 12.0, 15.0, 15.0, 2, c2L);
+                pushCol('C2', 'R', 17.0, 20.0, 17.0, 1, c2R, BALCONY_LEVELS);
+
+                // 东楼道 C3：左列 level 1 为东楼梯 S3，level 2..15 为 14 间；右列 13 间 + 阳台(7,8)
+                const c3L = []; for (let n = 6582; n >= 6556; n -= 2) c3L.push(n);
+                const c3R = []; for (let n = 6579; n >= 6555; n -= 2) c3R.push(n);
+                pushCol('C3', 'L', 24.0, 27.0, 27.0, 2, c3L);
+                pushCol('C3', 'R', 29.0, 32.0, 29.0, 1, c3R, BALCONY_LEVELS);
+
+                return list;
+            }
+
+            /* 内置几何基线（API 数据缺列时用它兜底） */
+            const BASE_ROOMS = generateBaseRoomsFloor5();
+
+            const GEOM = {
+                source: '致远居 6 栋（4F 手绘平面图 + 5F 采样 + 消防疏散布局）',
+                building: { x0: 0.0, x1: 32.0, z0: 0.8, z1: 33.8 },
+                corridorW: 2.0,
+                roomDepth: 3.0,
+                roomH: 2.35,
+                floorH: 3.0,
+                slabH: 0.24,
+                wall: 0.14,
+                doorW: 0.90,
+                doorH: 2.05,
+                corridorX: { C1: 4.0, C2: 16.0, C3: 28.0 },
+                gap: 4.0,
+                vertZ: { z0: 0.8, z1: 28.8 },
+                hall: { x0: 0.0, x1: 32.0, z0: 28.8, z1: 30.8 },
+                floorNoOffset: 100,
+                /* 三座楼梯严格对齐真实布局与红箭头朝向：
+                 * - S1 西楼梯：[5.0, 8.0] × [26.933, 28.8]，向下平移 (-floorH→0)，朝西 (-X) 升至西竖廊，正对 6x01（右手西竖廊、左手横廊）
+                 * - S2 中楼梯：[12.0, 15.0] × [26.933, 28.8]，向下平移 (-floorH→0)，朝东 (+X) 升至中竖廊，正对 6x30（左手竖直廊道、右手横直廊道）
+                 * - S3 东楼梯：[24.0, 27.0] × [26.933, 28.8]，与中梯同构，朝东 (+X) 升至东竖廊，正对 6x79（左手竖直廊道、右手横直廊道）
+                 */
+                stairs: [
+                    {
+                        id: 'S1', name: '西楼梯', cid: 'C1',
+                        x: 6.5, z: 27.867, w: 3.0, d: 1.867,
+                        steps: 15, facing: 'west',
+                        facesRoomBase: '6501',
+                        sideDesc: '右手西竖廊 · 左手横直廊道',
+                        slot: { x0: 5.0, x1: 8.0, z0: 26.933, z1: 28.8 }
+                    },
+                    {
+                        id: 'S2', name: '中楼梯', cid: 'C2',
+                        x: 13.5, z: 27.867, w: 3.0, d: 1.867,
+                        steps: 15, facing: 'east',
+                        facesRoomBase: '6530',
+                        sideDesc: '左手竖直廊道 · 右手横直廊道',
+                        slot: { x0: 12.0, x1: 15.0, z0: 26.933, z1: 28.8 }
+                    },
+                    {
+                        id: 'S3', name: '东楼梯', cid: 'C3',
+                        x: 25.5, z: 27.867, w: 3.0, d: 1.867,
+                        steps: 15, facing: 'east',
+                        facesRoomBase: '6579',
+                        sideDesc: '左手竖直廊道 · 右手横直廊道',
+                        slot: { x0: 24.0, x1: 27.0, z0: 26.933, z1: 28.8 }
+                    }
+                ],
+                /* 底部功能带（洗衣房 / 自习室 / 功能房）已按需求移除 */
+                funcs: [],
+                /* 阳台：占第 7、8 格（z 13.87~17.6），与现场布局一致 */
+                balconies: [
+                    { cid: 'C1', side: 'L', x0: 0.0, x1: 3.0, levels: [7, 8] },
+                    { cid: 'C2', side: 'R', x0: 17.0, x1: 20.0, levels: [7, 8] },
+                    { cid: 'C3', side: 'R', x0: 29.0, x1: 32.0, levels: [7, 8] }
+                ],
+                rooms_floor5: BASE_ROOMS
+            };
+
+            
+        
+        const B = GEOM.building;
+            const COR_W = GEOM.corridorW;
+            const SLAB_H = GEOM.slabH;
+            const WALL_T = GEOM.wall;
+            const DOOR_W = GEOM.doorW;
+            const DOOR_H = GEOM.doorH;
+            const VERT = GEOM.vertZ;
+            const HALL = GEOM.hall;
+            const COR_X = GEOM.corridorX;
+            const COR_NAME = { C1: '西竖直廊道', C2: '中竖直廊道', C3: '东竖直廊道', HALL: '南端横直廊道' };
+            const FACING_LABEL = { west: '朝西（西竖廊）', east: '朝东（竖廊）', south: '朝南（横廊）', north: '朝北' };
+            const STAIRS = JSON.parse(JSON.stringify(GEOM.stairs));
+
+            /* 单层建筑轮廓多边形（严格顺时针 world (x, z)）：
+             * 完整挖空 S1 [5,8]×[26.933,28.8]、S2 [12,15]×[26.933,28.8]、S3 [24,27]×[26.933,28.8] 三处楼梯洞口，
+             * 彻底去除楼梯下方的深蓝楼板遮挡；三翼统一 15/13 模数；南端横廊与底部两段公共功能带无缝融合。 */
+            // 楼板轮廓：山字形三条竖廊 + 底部横廊，到 z=30.8 为止
+            // （原底部功能带 洗衣房/自习室/功能房 已移除，故不再有 26.8~33.8 的凹口）
+            // 楼板轮廓：三条廊道各自完整矩形（x 0~8 / 12~20 / 24~32，z 0.8~28.8）
+            // + 底部横廊（z 28.8~30.8）。每列统一 15 格，故三列都铺到 z=0.8，不再有北端缺口。
+            const FLOOR_OUTLINE = [
+                [0.0, 0.8], [8.0, 0.8],                                // C1 北边（x 0~8）
+                [8.0, 26.933], [5.0, 26.933], [5.0, 28.8],             // 挖空 S1 西楼梯间
+                [15.0, 28.8], [15.0, 26.933], [12.0, 26.933],          // 跨越疏散区1 并挖空 S2 中楼梯间
+                [12.0, 0.8], [20.0, 0.8],                              // C2 北边（x 12~20）
+                [20.0, 28.8], [27.0, 28.8], [27.0, 26.933], [24.0, 26.933], // 跨越疏散区2 并挖空 S3 东楼梯间
+                [24.0, 0.8], [32.0, 0.8],                              // C3 北边（x 24~32）
+                [32.0, 30.8],                                          // 东侧外墙
+                [0.0, 30.8]                                            // 底部横廊南边
+            ];
+
+            /* ---------- Three.js 场景与灯光（复刻参考图青蓝全息玻璃建筑质感） ---------- */
+            const scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x030c22, 0.0022);
+
+            const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1200);
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setClearColor(0x000000, 0);
+            renderer.sortObjects = true;
+
+            const stage = document.getElementById('stage');
+            stage.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0x88ccff, 0.72));
+            const keyLight = new THREE.DirectionalLight(0xdaf6ff, 1.05);
+            keyLight.position.set(42, 68, 36);
+            scene.add(keyLight);
+            const rimLight = new THREE.DirectionalLight(0x32c8ff, 0.82);
+            rimLight.position.set(-40, 28, -32);
+            scene.add(rimLight);
+            const underLight = new THREE.DirectionalLight(0x0e5c94, 0.52);
+            underLight.position.set(16, -34, 24);
+            scene.add(underLight);
+
+            /* ---------- 共享实心材质库（无透明玻璃，实心建筑质感 + 清晰青蓝描边） ---------- */
+            const M = {
+                slab: new THREE.MeshStandardMaterial({
+                    color: 0x134b76,
+                    roughness: 0.62,
+                    metalness: 0.12
+                }),
+                slabRim: new THREE.LineBasicMaterial({
+                    color: 0x62e8ff,
+                    transparent: true,
+                    opacity: 0.92
+                }),
+                extWall: new THREE.MeshStandardMaterial({
+                    color: 0x2675a6,
+                    roughness: 0.54,
+                    metalness: 0.08
+                }),
+                extWallEdge: new THREE.LineBasicMaterial({
+                    color: 0x7ceeff,
+                    transparent: true,
+                    opacity: 0.88
+                }),
+                wall: new THREE.MeshStandardMaterial({
+                    color: 0x358cbe,
+                    roughness: 0.50,
+                    metalness: 0.06
+                }),
+                wallEdge: new THREE.LineBasicMaterial({
+                    color: 0x9af2ff,
+                    transparent: true,
+                    opacity: 0.52
+                }),
+                parapet: new THREE.MeshStandardMaterial({
+                    color: 0x2c83b4,
+                    roughness: 0.48,
+                    metalness: 0.12
+                }),
+                corridor: new THREE.MeshStandardMaterial({
+                    color: 0x2ec4e8,
+                    emissive: 0x093c52,
+                    roughness: 0.40,
+                    metalness: 0.10
+                }),
+                hall: new THREE.MeshStandardMaterial({
+                    color: 0x3cd4f5,
+                    emissive: 0x0c4b62,
+                    roughness: 0.36,
+                    metalness: 0.10
+                }),
+                corridorEdge: new THREE.LineBasicMaterial({
+                    color: 0xa6f6ff,
+                    transparent: true,
+                    opacity: 0.88
+                }),
+                roomPlate: new THREE.MeshStandardMaterial({
+                    color: 0x0f4066,
+                    roughness: 0.68,
+                    metalness: 0.05
+                }),
+                funcPlate: new THREE.MeshStandardMaterial({
+                    color: 0x916a3a,
+                    roughness: 0.58,
+                    metalness: 0.08
+                }),
+                funcEdge: new THREE.LineBasicMaterial({
+                    color: 0xffd78a,
+                    transparent: true,
+                    opacity: 0.85
+                }),
+                balconyPlate: new THREE.MeshStandardMaterial({
+                    color: 0x1c6b4a,
+                    roughness: 0.66,
+                    metalness: 0.06
+                }),
+                balconyEdge: new THREE.LineBasicMaterial({
+                    color: 0x7df0b0,
+                    transparent: true,
+                    opacity: 0.9
+                }),
+                stairFloorPlate: new THREE.MeshStandardMaterial({
+                    color: 0x1b4f74,
+                    roughness: 0.70,
+                    metalness: 0.06
+                }),
+                entranceHole: new THREE.MeshStandardMaterial({
+                    color: 0x02060f,
+                    roughness: 0.85,
+                    metalness: 0.05
+                }),
+                entranceEdge: new THREE.LineBasicMaterial({
+                    color: 0x8ef2c0,
+                    transparent: true,
+                    opacity: 0.95
+                }),
+                entranceStep: new THREE.MeshStandardMaterial({
+                    color: 0x2a6b8f,
+                    roughness: 0.62,
+                    metalness: 0.10
+                }),
+                door: new THREE.MeshStandardMaterial({
+                    color: 0x081524,
+                    roughness: 0.62,
+                    metalness: 0.12
+                }),
+                doorFrame: new THREE.LineBasicMaterial({
+                    color: 0x56e2ff,
+                    transparent: true,
+                    opacity: 0.60
+                }),
+                stairTread: new THREE.MeshStandardMaterial({
+                    color: 0x28bfa8,
+                    emissive: 0x083b36,
+                    roughness: 0.42,
+                    metalness: 0.16
+                }),
+                stairRail: new THREE.MeshStandardMaterial({
+                    color: 0x62e5f5,
+                    emissive: 0x104c60,
+                    roughness: 0.35,
+                    metalness: 0.25
+                }),
+                stairEdge: new THREE.LineBasicMaterial({
+                    color: 0x92fff0,
+                    transparent: true,
+                    opacity: 0.90
+                }),
+                stairArrow: new THREE.MeshStandardMaterial({
+                    color: 0x6cffdf,
+                    emissive: 0x166b56,
+                    roughness: 0.35
+                }),
+                furnBed: new THREE.MeshStandardMaterial({
+                    color: 0x4dbbe0,
+                    roughness: 0.52,
+                    metalness: 0.08
+                }),
+                furnDesk: new THREE.MeshStandardMaterial({
+                    color: 0xd6ad6b,
+                    roughness: 0.55,
+                    metalness: 0.06
+                }),
+                furnBath: new THREE.MeshStandardMaterial({
+                    color: 0x6cded2,
+                    roughness: 0.45,
+                    metalness: 0.10
+                }),
+                furnEdge: new THREE.LineBasicMaterial({
+                    color: 0xaef4ff,
+                    transparent: true,
+                    opacity: 0.65
+                }),
+                swingArc: new THREE.LineBasicMaterial({
+                    color: 0x7cecff,
+                    transparent: true,
+                    opacity: 0.82
+                }),
+                column: new THREE.MeshStandardMaterial({
+                    color: 0x4ccdf5,
+                    roughness: 0.45,
+                    metalness: 0.18
+                }),
+                evacLine: new THREE.MeshBasicMaterial({
+                    color: 0x2df2a4
+                }),
+                evacActive: new THREE.MeshBasicMaterial({
+                    color: 0xffce54
+                }),
+                hydrant: new THREE.MeshStandardMaterial({
+                    color: 0xff5a5f,
+                    emissive: 0x6b1218,
+                    roughness: 0.4
+                }),
+                cadLine: new THREE.LineDashedMaterial({
+                    color: 0x56c8eb,
+                    dashSize: 0.5,
+                    gapSize: 0.3,
+                    transparent: true,
+                    opacity: 0.55
+                }),
+                cadDim: new THREE.LineBasicMaterial({
+                    color: 0x8beeff,
+                    transparent: true,
+                    opacity: 0.78
+                }),
+                hi: new THREE.MeshStandardMaterial({
+                    color: 0xffb84d,
+                    emissive: 0x7c4406,
+                    roughness: 0.38,
+                    metalness: 0.12
+                })
+            };
+
+            /* ---------- 贴图缓存工具 ---------- */
+            const floorBadgeCache = {};
+            function makeFloorTextTexture(title, subtitle, accentColor) {
+                const key = title + '|' + (subtitle || '') + '|' + (accentColor || '');
+                if (floorBadgeCache[key]) return floorBadgeCache[key];
+                const c = document.createElement('canvas');
+                c.width = 256;
+                c.height = 128;
+                const ctx = c.getContext('2d');
+                ctx.clearRect(0, 0, 256, 128);
+                ctx.fillStyle = accentColor ? 'rgba(62, 40, 12, 0.86)' : 'rgba(9, 44, 76, 0.86)';
+                ctx.fillRect(6, 6, 244, 116);
+                ctx.strokeStyle = accentColor || 'rgba(128, 238, 255, 0.78)';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(8, 8, 240, 112);
+
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                if (subtitle) {
+                    ctx.font = '700 44px "PingFang SC","Microsoft YaHei",sans-serif';
+                    ctx.fillStyle = accentColor ? '#ffe7b3' : '#e6fbff';
+                    ctx.fillText(title, 128, 48);
+                    ctx.font = '600 28px "PingFang SC","Microsoft YaHei",sans-serif';
+                    ctx.fillStyle = accentColor ? '#ffd27d' : '#96e8ff';
+                    ctx.fillText(subtitle, 128, 92);
+                } else {
+                    ctx.font = '700 58px "PingFang SC","Microsoft YaHei",sans-serif';
+                    ctx.fillStyle = accentColor ? '#ffe7b3' : '#e6fbff';
+                    ctx.fillText(title, 128, 66);
+                }
+                const tex = new THREE.CanvasTexture(c);
+                tex.anisotropy = 4;
+                floorBadgeCache[key] = tex;
+                return tex;
+            }
+
+            const spriteTexCache = {};
+            function makeSpriteBadge(text, bg, border, color, scaleW, scaleH) {
+                const key = [text, bg, border, color].join('|');
+                let tex = spriteTexCache[key];
+                if (!tex) {
+                    const c = document.createElement('canvas');
+                    c.width = 256;
+                    c.height = 84;
+                    const ctx = c.getContext('2d');
+                    ctx.fillStyle = bg || 'rgba(4, 18, 42, 0.88)';
+                    const r = 12;
+                    ctx.beginPath();
+                    ctx.moveTo(r + 3, 3);
+                    ctx.lineTo(253 - r, 3);
+                    ctx.quadraticCurveTo(253, 3, 253, 3 + r);
+                    ctx.lineTo(253, 81 - r);
+                    ctx.quadraticCurveTo(253, 81, 253 - r, 81);
+                    ctx.lineTo(r + 3, 81);
+                    ctx.quadraticCurveTo(3, 81, 3, 81 - r);
+                    ctx.lineTo(3, 3 + r);
+                    ctx.quadraticCurveTo(3, 3, r + 3, 3);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.strokeStyle = border || 'rgba(92, 228, 255, 0.85)';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                    ctx.font = '700 42px "PingFang SC","Microsoft YaHei",sans-serif';
+                    ctx.fillStyle = color || '#eafaff';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(text, 128, 44);
+                    tex = new THREE.CanvasTexture(c);
+                    spriteTexCache[key] = tex;
+                }
+                const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+                    map: tex,
+                    transparent: true,
+                    depthTest: false,
+                    depthWrite: false
+                }));
+                sp.scale.set(scaleW || 1.5, scaleH || 0.5, 1);
+                sp.renderOrder = 950;
+                return sp;
+            }
+
+            /* 水平地面标注贴片（用于 CAD 尺寸、疏散区水印、房间内扁平房号） */
+            function makeGroundSign(text, w, d, color, borderColor, bgColor) {
+                const c = document.createElement('canvas');
+                c.width = 384;
+                c.height = 128;
+                const ctx = c.getContext('2d');
+                if (bgColor) {
+                    ctx.fillStyle = bgColor;
+                    ctx.fillRect(0, 0, 384, 128);
+                }
+                if (borderColor) {
+                    ctx.strokeStyle = borderColor;
+                    ctx.lineWidth = 4;
+                    ctx.setLineDash([12, 8]);
+                    ctx.strokeRect(4, 4, 376, 120);
+                }
+                ctx.font = '700 48px "PingFang SC","Microsoft YaHei",sans-serif';
+                ctx.fillStyle = color || '#8aefff';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(text, 192, 64);
+                const tex = new THREE.CanvasTexture(c);
+                tex.anisotropy = 4;
+                const mesh = new THREE.Mesh(
+                    new THREE.PlaneGeometry(w, d),
+                    new THREE.MeshBasicMaterial({
+                        map: tex,
+                        transparent: true,
+                        depthWrite: false,
+                        side: THREE.DoubleSide
+                    })
+                );
+                mesh.rotation.x = -Math.PI / 2;
+                return mesh;
+            }
+
+            /* ---------- 几何构建辅助 ---------- */
+            function inferRoomNo(floor, baseNo) {
+                if (!baseNo) return '';
+                const n = parseInt(baseNo, 10) + (floor - 5) * GEOM.floorNoOffset;
+                return n > 0 ? String(n) : String(n + 600);
+            }
+
+            function addWallBox(parent, w, h, d, x, y, z, mat, edgeMat) {
+                if (w <= 0.01 || h <= 0.01 || d <= 0.01) return;
+                const geo = new THREE.BoxGeometry(w, h, d);
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.set(x, y, z);
+                parent.add(mesh);
+                if (edgeMat) {
+                    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
+                    edge.position.set(x, y, z);
+                    parent.add(edge);
+                }
+            }
+
+            /* 绘制带真实门洞的隔墙段（沿 Z 方向墙体，固定 X） */
+            function addWallWithDoorZ(wallGroup, doorGroup, cadGroup, x, z0, z1, doorZ, doorW, wallH, swingDirX, swingSignZ) {
+                const d0 = Math.max(z0 + 0.08, doorZ - doorW / 2);
+                const d1 = Math.min(z1 - 0.08, doorZ + doorW / 2);
+                const actualDoorW = d1 - d0;
+                const dh = Math.min(DOOR_H, wallH - 0.12);
+                // 左侧门垛
+                if (d0 - z0 > 0.04) {
+                    addWallBox(wallGroup, WALL_T, wallH, d0 - z0, x, wallH / 2, (z0 + d0) / 2, M.wall, M.wallEdge);
+                }
+                // 右侧门垛
+                if (z1 - d1 > 0.04) {
+                    addWallBox(wallGroup, WALL_T, wallH, z1 - d1, x, wallH / 2, (d1 + z1) / 2, M.wall, M.wallEdge);
+                }
+                // 门过梁
+                if (wallH - dh > 0.05) {
+                    addWallBox(wallGroup, WALL_T, wallH - dh, actualDoorW, x, dh + (wallH - dh) / 2, (d0 + d1) / 2, M.wall, M.wallEdge);
+                }
+                // 深色建筑门板（还原参考图暗色门洞质感）
+                const dGeo = new THREE.BoxGeometry(WALL_T * 0.72, dh, actualDoorW - 0.04);
+                const dMesh = new THREE.Mesh(dGeo, M.door);
+                dMesh.position.set(x, dh / 2, (d0 + d1) / 2);
+                doorGroup.add(dMesh);
+                const dEdge = new THREE.LineSegments(new THREE.EdgesGeometry(dGeo), M.doorFrame);
+                dEdge.position.copy(dMesh.position);
+                doorGroup.add(dEdge);
+
+                // 施工图 / 户型门扇 90° 开启弧线
+                const hingeZ = swingSignZ > 0 ? d0 : d1;
+                const r = actualDoorW * 0.9;
+                const pts = [new THREE.Vector3(x, 0.05, hingeZ)];
+                const segs = 12;
+                for (let k = 0; k <= segs; k++) {
+                    const t = (k / segs) * (Math.PI / 2);
+                    const px = x + swingDirX * Math.sin(t) * r;
+                    const pz = hingeZ + swingSignZ * Math.cos(t) * r;
+                    pts.push(new THREE.Vector3(px, 0.05, pz));
+                }
+                pts.push(new THREE.Vector3(x, 0.05, hingeZ));
+                cadGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), M.swingArc));
+            }
+
+            /* 绘制带真实门洞的隔墙段（沿 X 方向墙体，固定 Z，用于底部功能房朝北开门至横廊） */
+            function addWallWithDoorX(wallGroup, doorGroup, cadGroup, z, x0, x1, doorX, doorW, wallH) {
+                const d0 = Math.max(x0 + 0.1, doorX - doorW / 2);
+                const d1 = Math.min(x1 - 0.1, doorX + doorW / 2);
+                const actualDoorW = d1 - d0;
+                const dh = Math.min(DOOR_H, wallH - 0.12);
+                if (d0 - x0 > 0.04) {
+                    addWallBox(wallGroup, d0 - x0, wallH, WALL_T, (x0 + d0) / 2, wallH / 2, z, M.wall, M.wallEdge);
+                }
+                if (x1 - d1 > 0.04) {
+                    addWallBox(wallGroup, x1 - d1, wallH, WALL_T, (d1 + x1) / 2, wallH / 2, z, M.wall, M.wallEdge);
+                }
+                if (wallH - dh > 0.05) {
+                    addWallBox(wallGroup, actualDoorW, wallH - dh, WALL_T, (d0 + d1) / 2, dh + (wallH - dh) / 2, z, M.wall, M.wallEdge);
+                }
+                const dGeo = new THREE.BoxGeometry(actualDoorW - 0.04, dh, WALL_T * 0.72);
+                const dMesh = new THREE.Mesh(dGeo, M.door);
+                dMesh.position.set((d0 + d1) / 2, dh / 2, z);
+                doorGroup.add(dMesh);
+                const dEdge = new THREE.LineSegments(new THREE.EdgesGeometry(dGeo), M.doorFrame);
+                dEdge.position.copy(dMesh.position);
+                doorGroup.add(dEdge);
+
+                // 向室内 (+Z) 开启 90° 门弧线
+                const hingeX = d0;
+                const r = actualDoorW * 0.9;
+                const pts = [new THREE.Vector3(hingeX, 0.05, z)];
+                for (let k = 0; k <= 12; k++) {
+                    const t = (k / 12) * (Math.PI / 2);
+                    pts.push(new THREE.Vector3(hingeX + Math.cos(t) * r, 0.05, z + Math.sin(t) * r));
+                }
+                pts.push(new THREE.Vector3(hingeX, 0.05, z));
+                cadGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), M.swingArc));
+            }
+
+            /* ---------- 户型详图家具（标准寝室四人间上床下桌 + 独立卫浴/阳台 + 洗衣房/自习室） ---------- */
+            function addDormFurniture(furnGroup, r) {
+                const isL = r.side === 'L';
+                const dirIn = isL ? -1 : 1; // 从房门指向外窗方向
+                const doorSideX = r.door_x;
+                const outerX = isL ? r.x0 : r.x1;
+                const margin = 0.14;
+                const bedLen = 1.15;
+                const bedW = 0.42;
+
+                // 两侧靠隔墙摆放上床下桌组合（两套对称，真实呈现寝室户型比例）
+                const midBedX = doorSideX + dirIn * 1.48;
+                [r.z0 + margin + bedW / 2, r.z1 - margin - bedW / 2].forEach(bz => {
+                    // 下桌
+                    const desk = new THREE.Mesh(new THREE.BoxGeometry(bedLen, 0.45, bedW), M.furnDesk);
+                    desk.position.set(midBedX, 0.24, bz);
+                    furnGroup.add(desk);
+                    // 上铺床板
+                    const bed = new THREE.Mesh(new THREE.BoxGeometry(bedLen, 0.12, bedW), M.furnBed);
+                    bed.position.set(midBedX, 1.15, bz);
+                    furnGroup.add(bed);
+                    const be = new THREE.LineSegments(new THREE.EdgesGeometry(bed.geometry), M.furnEdge);
+                    be.position.copy(bed.position);
+                    furnGroup.add(be);
+                });
+
+                // 进门一侧：独立卫浴 / 洗漱区（低矮玻璃隔断 + 盥洗台）
+                const bathX = doorSideX + dirIn * 0.48;
+                const bathZ = r.z0 + 0.36;
+                const bath = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.55, 0.52), M.furnBath);
+                bath.position.set(bathX, 0.29, bathZ);
+                furnGroup.add(bath);
+
+                // 外墙侧：生活阳台推拉门隔断线
+                const balX = outerX - dirIn * 0.46;
+                const balLine = new THREE.Line(
+                    new THREE.BufferGeometry().setFromPoints([
+                        new THREE.Vector3(balX, 0.06, r.z0 + 0.1),
+                        new THREE.Vector3(balX, 0.06, r.z1 - 0.1)
+                    ]),
+                    M.furnEdge
+                );
+                furnGroup.add(balLine);
+            }
+
+            function addFuncFurniture(furnGroup, fu) {
+                const w = fu.x1 - fu.x0;
+                const cx = (fu.x0 + fu.x1) / 2;
+                const cz = (fu.z0 + fu.z1) / 2;
+                if (fu.ftype === 'laundry') {
+                    // 洗衣房：靠南墙一排 4 台滚筒洗衣机 + 烘干机 + 拖把池
+                    const cnt = 4;
+                    const step = (w - 0.4) / cnt;
+                    for (let i = 0; i < cnt; i++) {
+                        const mx = fu.x0 + 0.2 + step * (i + 0.5);
+                        const wm = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.82, 0.56), M.furnBath);
+                        wm.position.set(mx, 0.42, fu.z1 - 0.44);
+                        furnGroup.add(wm);
+                        const we = new THREE.LineSegments(new THREE.EdgesGeometry(wm.geometry), M.furnEdge);
+                        we.position.copy(wm.position);
+                        furnGroup.add(we);
+                    }
+                    // 晾晒/折叠操作台
+                    const tbl = new THREE.Mesh(new THREE.BoxGeometry(w * 0.58, 0.65, 0.5), M.furnDesk);
+                    tbl.position.set(cx, 0.34, fu.z0 + 1.15);
+                    furnGroup.add(tbl);
+                } else if (fu.ftype === 'study') {
+                    // 自习室：两排长条自习桌
+                    [fu.z0 + 1.05, fu.z1 - 0.85].forEach(tz => {
+                        const desk = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 0.72, 0.58), M.furnDesk);
+                        desk.position.set(cx, 0.37, tz);
+                        furnGroup.add(desk);
+                        const de = new THREE.LineSegments(new THREE.EdgesGeometry(desk.geometry), M.furnEdge);
+                        de.position.copy(desk.position);
+                        furnGroup.add(de);
+                    });
+                } else {
+                    // 底部其他房间：对称家具/储物柜示意
+                    const unit = new THREE.Mesh(new THREE.BoxGeometry(w - 0.65, 0.65, 0.6), M.furnBed);
+                    unit.position.set(cx, 0.34, fu.z1 - 0.55);
+                    furnGroup.add(unit);
+                    const desk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.55, 0.55, 0.48), M.furnDesk);
+                    desk.position.set(cx, 0.29, cz - 0.15);
+                    furnGroup.add(desk);
+                }
+            }
+
+            /* ---------- 精准实心楼梯建模（向下平移至下一层→本层，上端齐平浅蓝竖廊，朝向严格正对目标寝室） ---------- */
+            function buildStair(s, floor, h) {
+                const g = new THREE.Group();
+                const steps = s.steps || 15;
+                const rise = h / steps;
+
+                /* 1F 在多楼层状态下无需往地下延伸，仅在单层查看 1F 时展示「1F→2F 上行」实心梯段；
+                 * 2F~6F 统一向下平移 (-h → 0)：下端在下一层，上端 (y = 0) 与本层浅蓝竖廊顶面严格齐平！ */
+                const isGroundUp = (floor === 1);
+                const yStart = isGroundUp ? 0.0 : -h;
+
+                /* 朝向向量（决定楼梯上升前进方向：
+                 * 西楼梯 west (-X) 正对 6x01；中楼梯 east (+X) 正对 6x30；东楼梯 east (+X) 正对 6x79） */
+                let fx = 1, fz = 0;
+                if (s.facing === 'west') { fx = -1; fz = 0; }
+                else if (s.facing === 'east') { fx = 1; fz = 0; }
+                else if (s.facing === 'south') { fx = 0; fz = 1; }
+                else if (s.facing === 'north') { fx = 0; fz = -1; }
+
+                const alongLen = (fx === 0) ? s.d : s.w;
+                const acrossW = (fx === 0) ? Math.min(s.w - 0.18, 2.2) : Math.min(s.d - 0.16, 1.60);
+                const going = alongLen / steps;
+
+                const startX = s.x - fx * (alongLen / 2);
+                const startZ = s.z - fz * (alongLen / 2);
+                const endX = s.x + fx * (alongLen / 2);
+                const endZ = s.z + fz * (alongLen / 2);
+
+                // 实心踏步群（带踢面厚度的实体阶梯，无镂空漂浮感）
+                for (let i = 0; i < steps; i++) {
+                    const t = (i + 0.5) / steps;
+                    const tx = startX + fx * (t * alongLen);
+                    const tz = startZ + fz * (t * alongLen);
+                    const treadH = Math.max(0.14, rise * 1.15);
+                    const ty = yStart + rise * (i + 1) - treadH / 2; // 最后一级顶面严格齐平 y = 0.0 (1F为+h)
+                    const treadW = (fx === 0) ? acrossW : going * 1.05;
+                    const treadD = (fx === 0) ? going * 1.05 : acrossW;
+                    const treadGeo = new THREE.BoxGeometry(treadW, treadH, treadD);
+                    const tread = new THREE.Mesh(treadGeo, M.stairTread);
+                    tread.position.set(tx, ty, tz);
+                    g.add(tread);
+                    if (i === steps - 1 || i % 2 === 0) {
+                        const te = new THREE.LineSegments(new THREE.EdgesGeometry(treadGeo), M.stairEdge);
+                        te.position.copy(tread.position);
+                        g.add(te);
+                    }
+                }
+
+                // 两侧实心梯梁 + 斜向金属扶手
+                const px = -fz;
+                const pz = fx;
+                const diagLen = Math.hypot(alongLen, h);
+                const slopeAng = Math.atan2(h, alongLen);
+
+                [-1, 1].forEach(side => {
+                    const ox = px * side * (acrossW / 2 + 0.05);
+                    const oz = pz * side * (acrossW / 2 + 0.05);
+
+                    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.26, diagLen), M.stairTread);
+                    beam.rotation.order = 'YXZ';
+                    beam.position.set(s.x + ox, yStart + h / 2 - 0.10, s.z + oz);
+                    if (fx === 0) {
+                        beam.rotation.x = -slopeAng * fz;
+                    } else {
+                        beam.rotation.y = Math.PI / 2;
+                        beam.rotation.x = -slopeAng * fx;
+                    }
+                    g.add(beam);
+
+                    const railPts = [
+                        new THREE.Vector3(startX + ox, yStart + 0.92, startZ + oz),
+                        new THREE.Vector3(endX + ox, yStart + h + 0.92, endZ + oz)
+                    ];
+                    g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(railPts), M.stairEdge));
+
+                    [0.05, 0.36, 0.68, 0.98].forEach(rt => {
+                        const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.06), M.stairRail);
+                        post.position.set(
+                            startX + fx * rt * alongLen + ox,
+                            yStart + rt * h + 0.46,
+                            startZ + fz * rt * alongLen + oz
+                        );
+                        g.add(post);
+                    });
+                });
+
+                // 楼梯上端出口导向箭头（铺在浅蓝竖廊上，清晰指向正对的 6x01 / 6x30 / 6x79）
+                const yLanding = isGroundUp ? (h + 0.07) : 0.07;
+                const arrowBaseX = endX + fx * 0.25;
+                const arrowBaseZ = endZ + fz * 0.25;
+                const shaftLen = 0.85;
+                const headLen = 0.38;
+
+                const arrowGroup = new THREE.Group();
+                const aShaft = new THREE.Mesh(
+                    new THREE.BoxGeometry(fx === 0 ? 0.16 : shaftLen, 0.05, fx === 0 ? shaftLen : 0.16),
+                    M.stairArrow
+                );
+                aShaft.position.set(arrowBaseX + fx * (shaftLen / 2), yLanding, arrowBaseZ + fz * (shaftLen / 2));
+                arrowGroup.add(aShaft);
+
+                const aHead = new THREE.Mesh(new THREE.ConeGeometry(0.22, headLen, 4), M.stairArrow);
+                aHead.position.set(
+                    arrowBaseX + fx * (shaftLen + headLen / 2),
+                    yLanding,
+                    arrowBaseZ + fz * (shaftLen + headLen / 2)
+                );
+                if (fx === 0) {
+                    aHead.rotation.x = fz > 0 ? Math.PI / 2 : -Math.PI / 2;
+                } else {
+                    aHead.rotation.z = fx > 0 ? -Math.PI / 2 : Math.PI / 2;
+                }
+                arrowGroup.add(aHead);
+                g.add(arrowGroup);
+
+                // 隐形点击热区，方便选中楼梯查看详情
+                const hit = new THREE.Mesh(
+                    new THREE.BoxGeometry(s.w, Math.max(h, 1.5), s.d),
+                    new THREE.MeshBasicMaterial({ visible: false })
+                );
+                hit.position.set(s.x, yStart + h / 2, s.z);
+                hit.userData = { kind: 'stair', stairId: s.id, name: s.name, floor: floor };
+                g.add(hit);
+                pickables.push(hit);
+
+                g.userData = { kind: 'stairGroup', stairId: s.id, floor: floor, isGroundUp: isGroundUp };
+                return g;
+            }
+
+            /* ---------- 消防疏散图层（安全出口牌 + 消火栓 + 全层绿色疏散干线 + 室外疏散区标识） ---------- */
+            function buildEvacLayer(evacGroup, floor, wallH) {
+                const yPipe = 0.07;
+
+                // 1. 三条竖廊主疏散干线 → 汇入南端横廊 → 导向三大安全楼梯出口
+                Object.keys(COR_X).forEach(cid => {
+                    const cx = COR_X[cid];
+                    const len = VERT.z1 - VERT.z0;
+                    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, len), M.evacLine);
+                    strip.position.set(cx, yPipe, (VERT.z0 + VERT.z1) / 2);
+                    evacGroup.add(strip);
+
+                    // 竖廊沿途方向人字箭标（每隔 5.2m 向南指引）
+                    for (let z = VERT.z0 + 2.5; z < VERT.z1 - 1.5; z += 5.2) {
+                        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 3), M.evacLine);
+                        cone.rotation.x = Math.PI / 2;
+                        cone.position.set(cx, yPipe + 0.02, z);
+                        evacGroup.add(cone);
+                    }
+
+                    // 竖廊北端消火栓箱（红色高亮建筑构件）
+                    const hyd = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, 0.22), M.hydrant);
+                    hyd.position.set(cx, 1.15, VERT.z0 + 0.14);
+                    evacGroup.add(hyd);
+                });
+
+                // 2. 南端横廊横向疏散干线（连接 C1/C2/C3 三条竖廊）
+                const hallZ = (HALL.z0 + HALL.z1) / 2;
+                const hStrip = new THREE.Mesh(new THREE.BoxGeometry(24.4, 0.03, 0.18), M.evacLine);
+                hStrip.position.set(16.0, yPipe, hallZ);
+                evacGroup.add(hStrip);
+
+                // 3. 三处安全出口 EXIT 发光灯箱 + 消火栓（标注于各楼梯竖廊出口上方）
+                STAIRS.forEach(s => {
+                    const exitX = s.facing === 'west' ? (s.x - s.w / 2 - 0.35) : (s.x + s.w / 2 + 0.35);
+                    const sp = makeSpriteBadge('EXIT ' + s.name, 'rgba(6, 56, 38, 0.94)', '#3cf5a8', '#b8ffe0', 2.0, 0.62);
+                    sp.position.set(exitX, wallH + 0.58, s.z);
+                    evacGroup.add(sp);
+
+                    // 横廊南侧对应消防器材点
+                    const hyd = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.18), M.hydrant);
+                    hyd.position.set(COR_X[s.cid], 1.05, HALL.z1 - 0.16);
+                    evacGroup.add(hyd);
+                });
+
+                // 4. 两条室外 4.0m 疏散区净空标注（明确标出非建筑室内、无底部功能房侵入）
+                const zMid = 15.0;
+                [10.0, 22.0].forEach((gx, idx) => {
+                    const sign = makeGroundSign(
+                        '室外疏散区 ' + (idx + 1) + '（净宽 4.0m）',
+                        8.8, 1.8,
+                        'rgba(86, 245, 188, 0.88)',
+                        'rgba(60, 235, 168, 0.58)',
+                        'rgba(10, 58, 48, 0.18)'
+                    );
+                    sign.position.set(gx, 0.04, zMid);
+                    sign.rotation.z = Math.PI / 2;
+                    evacGroup.add(sign);
+                });
+            }
+
+            /* ---------- 施工图 CAD 图层（结构柱网 + 建筑轴线编号 + 关键尺寸标尺） ---------- */
+            function buildCadLayer(cadGroup, wallH) {
+                // 1. 承重结构柱（建筑角点与廊道关键柱网）
+                const colXs = [0.0, 3.0, 5.0, 8.0, 12.0, 15.0, 17.0, 20.0, 24.0, 27.0, 29.0, 32.0];
+                const colZs = [0.8, 8.8, 16.8, 24.8, 28.8, 30.8];
+                colXs.forEach(cx => {
+                    colZs.forEach(cz => {
+                        // 过滤三翼非楼梯侧北端缺口与室外空腔柱点
+                        if (cz < 4.533 && (cx === 0.0 || cx === 20.0 || cx === 32.0)) return;
+                        if (cz === 28.8 && (cx === 8.0 || cx === 12.0 || cx === 24.0)) return;
+                        const col = new THREE.Mesh(new THREE.BoxGeometry(0.28, wallH, 0.28), M.column);
+                        col.position.set(cx, wallH / 2, cz);
+                        cadGroup.add(col);
+                    });
+                });
+
+                // 2. X 向轴线（① ~ ⑦）与 Z 向轴线（A ~ E）
+                const axisX = [
+                    { x: 0.0, lbl: '①' }, { x: 4.0, lbl: '②' }, { x: 8.0, lbl: '③' },
+                    { x: 12.0, lbl: '④' }, { x: 16.0, lbl: '⑤' }, { x: 20.0, lbl: '⑥' },
+                    { x: 24.0, lbl: '⑦' }, { x: 28.0, lbl: '⑧' }, { x: 32.0, lbl: '⑨' }
+                ];
+                axisX.forEach(a => {
+                    const line = new THREE.Line(
+                        new THREE.BufferGeometry().setFromPoints([
+                            new THREE.Vector3(a.x, 0.04, -1.6),
+                            new THREE.Vector3(a.x, 0.04, 35.4)
+                        ]),
+                        M.cadLine
+                    );
+                    line.computeLineDistances();
+                    cadGroup.add(line);
+                    const b1 = makeGroundSign(a.lbl, 1.4, 0.85, '#96f0ff', null, 'rgba(6,24,52,0.72)');
+                    b1.position.set(a.x, 0.06, -2.2);
+                    cadGroup.add(b1);
+                });
+
+                const axisZ = [
+                    { z: 0.8, lbl: 'E' }, { z: 14.8, lbl: 'D' }, { z: 26.8, lbl: 'C' },
+                    { z: 28.8, lbl: 'B' }, { z: 30.8, lbl: 'A' }, { z: 33.8, lbl: 'A0' }
+                ];
+                axisZ.forEach(a => {
+                    const line = new THREE.Line(
+                        new THREE.BufferGeometry().setFromPoints([
+                            new THREE.Vector3(-2.0, 0.04, a.z),
+                            new THREE.Vector3(36.0, 0.04, a.z)
+                        ]),
+                        M.cadLine
+                    );
+                    line.computeLineDistances();
+                    cadGroup.add(line);
+                    const b1 = makeGroundSign(a.lbl, 1.3, 0.85, '#96f0ff', null, 'rgba(6,24,52,0.72)');
+                    b1.position.set(-2.7, 0.06, a.z);
+                    cadGroup.add(b1);
+                });
+
+                // 3. 施工图关键尺寸标注线（翼宽 8.0m / 疏散区 4.0m / 竖廊 2.0m / 横廊 2.0m / 功能带 3.0m）
+                const dimsX = [
+                    { x0: 0, x1: 8, z: -3.5, txt: '西翼 8.0m' },
+                    { x0: 8, x1: 12, z: -3.5, txt: '疏散区 4.0m' },
+                    { x0: 12, x1: 20, z: -3.5, txt: '中翼 8.0m' },
+                    { x0: 20, x1: 24, z: -3.5, txt: '疏散区 4.0m' },
+                    { x0: 24, x1: 32, z: -3.5, txt: '东翼 8.0m' },
+                    { x0: 0, x1: 32.0, z: 36.2, txt: '南端总宽 32.0m（底部公共功能带进深 3.0m）' }
+                ];
+                dimsX.forEach(dm => {
+                    const dl = new THREE.Line(
+                        new THREE.BufferGeometry().setFromPoints([
+                            new THREE.Vector3(dm.x0, 0.05, dm.z - 0.35),
+                            new THREE.Vector3(dm.x0, 0.05, dm.z + 0.35),
+                            new THREE.Vector3(dm.x0, 0.05, dm.z),
+                            new THREE.Vector3(dm.x1, 0.05, dm.z),
+                            new THREE.Vector3(dm.x1, 0.05, dm.z - 0.35),
+                            new THREE.Vector3(dm.x1, 0.05, dm.z + 0.35)
+                        ]),
+                        M.cadDim
+                    );
+                    cadGroup.add(dl);
+                    const lbl = makeGroundSign(dm.txt, Math.max(3.6, (dm.x1 - dm.x0) * 0.52), 0.95, '#b6f6ff', null, 'rgba(4,16,38,0.8)');
+                    lbl.position.set((dm.x0 + dm.x1) / 2, 0.07, dm.z - 0.72);
+                    cadGroup.add(lbl);
+                });
+            }
+
+            /* ---------- 单层完整三维构建 ---------- */
+            const floorGroups = [];
+            const roomEntries = [];
+            const pickables = [];
+            let activeEvacMesh = null;
+
+            /* 生成与楼板外轮廓完全贴合的玻璃楼板 + 外幕墙壳（精准避开 S1/S2/S3 上楼出口洞口） */
+            function buildFloorShell(g, wallH) {
+                const shape = new THREE.Shape();
+                FLOOR_OUTLINE.forEach((pt, idx) => {
+                    const sx = pt[0], sy = -pt[1]; // 旋转 -PI/2 后 (sx, sy) → world (x, z)
+                    if (idx === 0) shape.moveTo(sx, sy);
+                    else shape.lineTo(sx, sy);
+                });
+                shape.closePath();
+
+                // 实心青蓝建筑楼板（顶面严格位于 y = 0.0）
+                const slabGeo = new THREE.ExtrudeGeometry(shape, {
+                    depth: SLAB_H,
+                    bevelEnabled: false,
+                    curveSegments: 1
+                });
+                const slabMesh = new THREE.Mesh(slabGeo, M.slab);
+                slabMesh.rotation.x = -Math.PI / 2;
+                slabMesh.position.y = -SLAB_H;
+                g.add(slabMesh);
+
+                // 楼板发光青蓝外轮廓线（严格对齐楼板位置）
+                const slabRim = new THREE.LineSegments(new THREE.EdgesGeometry(slabGeo, 15), M.slabRim);
+                slabRim.rotation.x = -Math.PI / 2;
+                slabRim.position.y = -SLAB_H;
+                g.add(slabRim);
+
+                // 外轮廓实心建筑外墙（三座楼梯朝竖廊出口侧完全敞开，横廊侧设实心低矮安全护墙）
+                const extGroup = new THREE.Group();
+                const topRimPts = [];
+                const railH = Math.min(1.0, wallH * 0.48);
+                const n = FLOOR_OUTLINE.length;
+                for (let i = 0; i < n; i++) {
+                    const a = FLOOR_OUTLINE[i];
+                    const b = FLOOR_OUTLINE[(i + 1) % n];
+                    const ax = a[0], az = a[1], bx = b[0], bz = b[1];
+
+                    // 三座楼梯通往各自竖直廊道的出口边完全敞开（S1 朝西 x=5、S2 朝东 x=15、S3 朝东 x=27）
+                    const isS1Exit = (ax === 5.0 && bx === 5.0 && Math.min(az, bz) >= 26.9 && Math.max(az, bz) <= 28.81);
+                    const isS2Exit = (ax === 15.0 && bx === 15.0 && Math.min(az, bz) >= 26.9 && Math.max(az, bz) <= 28.81);
+                    const isS3Exit = (ax === 27.0 && bx === 27.0 && Math.min(az, bz) >= 26.9 && Math.max(az, bz) <= 28.81);
+                    if (isS1Exit || isS2Exit || isS3Exit) continue;
+
+                    // (5.0, 28.8) -> (15.0, 28.8)：S1/S2 南侧横廊边筑实心护墙，中间疏散区段 [8, 12] 筑整高实心外墙
+                    if (az === 28.8 && bz === 28.8 && ax === 5.0 && bx === 15.0) {
+                        addWallBox(extGroup, 3.0, railH, WALL_T, 6.5, railH / 2, 28.8, M.parapet, M.extWallEdge);
+                        addWallBox(extGroup, 4.0, wallH, WALL_T, 10.0, wallH / 2, 28.8, M.extWall, null);
+                        addWallBox(extGroup, 3.0, railH, WALL_T, 13.5, railH / 2, 28.8, M.parapet, M.extWallEdge);
+                        topRimPts.push(new THREE.Vector3(8.0, wallH, 28.8), new THREE.Vector3(12.0, wallH, 28.8));
+                        continue;
+                    }
+                    // (20.0, 28.8) -> (27.0, 28.8)：疏散区段 [20, 24] 筑整高实心外墙，S3 南侧 [24, 27] 筑实心护墙
+                    if (az === 28.8 && bz === 28.8 && ax === 20.0 && bx === 27.0) {
+                        addWallBox(extGroup, 4.0, wallH, WALL_T, 22.0, wallH / 2, 28.8, M.extWall, null);
+                        addWallBox(extGroup, 3.0, railH, WALL_T, 25.5, railH / 2, 28.8, M.parapet, M.extWallEdge);
+                        topRimPts.push(new THREE.Vector3(20.0, wallH, 28.8), new THREE.Vector3(24.0, wallH, 28.8));
+                        continue;
+                    }
+
+                    const dx = bx - ax, dz = bz - az;
+                    const len = Math.hypot(dx, dz);
+                    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+                    const isHoriz = Math.abs(dz) < 1e-4;
+                    addWallBox(
+                        extGroup,
+                        isHoriz ? len : WALL_T,
+                        wallH,
+                        isHoriz ? WALL_T : len,
+                        mx, wallH / 2, mz,
+                        M.extWall, null
+                    );
+                    topRimPts.push(new THREE.Vector3(ax, wallH, az), new THREE.Vector3(bx, wallH, bz));
+                }
+
+                if (topRimPts.length) {
+                    const topRim = new THREE.LineSegments(
+                        new THREE.BufferGeometry().setFromPoints(topRimPts),
+                        M.extWallEdge
+                    );
+                    extGroup.add(topRim);
+                }
+                g.add(extGroup);
+                return extGroup;
+            }
+
+            function buildFloor(f) {
+                const g = new THREE.Group();
+                const wallH = Math.min(wallHVal, floorH - SLAB_H - 0.14);
+
+                const layerWalls = new THREE.Group();
+                const layerDoors = new THREE.Group();
+                const layerFurn = new THREE.Group();
+                const layerEvac = new THREE.Group();
+                const layerCad = new THREE.Group();
+                const layerStairs = new THREE.Group();
+                const layerFlatLabels = new THREE.Group();
+                const layerFloatLabels = new THREE.Group();
+
+                // 1. 统一实心楼板与外墙外框
+                const extShell = buildFloorShell(g, wallH);
+
+                // 2. 三条浅蓝色实心竖向廊道（平贴于楼面 y = 0.02）
+                Object.keys(COR_X).forEach(cid => {
+                    const cGeo = new THREE.BoxGeometry(COR_W, 0.04, VERT.z1 - VERT.z0);
+                    const cm = new THREE.Mesh(cGeo, M.corridor);
+                    cm.position.set(COR_X[cid], 0.02, (VERT.z0 + VERT.z1) / 2);
+                    cm.userData = { kind: 'corridor', cid: cid, floor: f };
+                    g.add(cm);
+                    pickables.push(cm);
+                    const ce = new THREE.LineSegments(new THREE.EdgesGeometry(cGeo), M.corridorEdge);
+                    ce.position.copy(cm.position);
+                    g.add(ce);
+                });
+
+                // 3. 南端浅蓝色实心横直廊道（HALL：z = 28.8..30.8）
+                const hw = HALL.x1 - HALL.x0, hz = HALL.z1 - HALL.z0;
+                const hGeo = new THREE.BoxGeometry(hw, 0.045, hz);
+                const hallMesh = new THREE.Mesh(hGeo, M.hall);
+                hallMesh.position.set((HALL.x0 + HALL.x1) / 2, 0.022, (HALL.z0 + HALL.z1) / 2);
+                hallMesh.userData = { kind: 'hall', floor: f };
+                g.add(hallMesh);
+                pickables.push(hallMesh);
+                const hallRim = new THREE.LineSegments(new THREE.EdgesGeometry(hGeo), M.corridorEdge);
+                hallRim.position.copy(hallMesh.position);
+                g.add(hallRim);
+
+                // 4. 81 间寝室（实心地板 + 去重实心隔墙 + 开洞深色房门 + 户型家具 + 房号贴图）
+                // 每列最北端（z=0.8）由外墙绘制；楼梯格下边界（26.933）由楼梯占位
+                const outerZSkip = new Set([
+                    'C1|L|0.800', 'C1|R|0.800', 'C1|R|26.933',
+                    'C2|L|0.800', 'C2|L|26.933', 'C2|R|0.800',
+                    'C3|L|0.800', 'C3|L|26.933', 'C3|R|0.800'
+                ]);
+                const drawnDividers = new Set();
+                GEOM.rooms_floor5.forEach(r => {
+                    const no = (f === 5) ? r.no : inferRoomNo(f, r.no);
+
+                    // 房间地面板块（可点击高亮）
+                    const pGeo = new THREE.BoxGeometry(r.w - 0.14, 0.03, r.d - 0.14);
+                    const plate = new THREE.Mesh(pGeo, M.roomPlate);
+                    plate.position.set(r.cx, 0.015, r.cz);
+                    plate.userData = {
+                        kind: 'room', no: no, floor: f, cid: r.cid,
+                        corridor: COR_NAME[r.cid], side: r.side === 'L' ? '西侧' : '东侧',
+                        seq: r.seq, door_x: r.door_x, door_z: r.door_z, cx: r.cx, cz: r.cz
+                    };
+                    g.add(plate);
+                    pickables.push(plate);
+                    roomEntries.push({ mesh: plate, floor: f, no: no, kind: 'room', label: no });
+
+                    // 房间南北实心隔墙（按坐标键去重并跳过已由外墙绘制的边界）
+                    [r.z0, r.z1].forEach(zw => {
+                        const key = r.cid + '|' + r.side + '|' + zw.toFixed(3);
+                        if (outerZSkip.has(key) || drawnDividers.has(key)) return;
+                        drawnDividers.add(key);
+                        addWallBox(layerWalls, r.w, wallH, WALL_T, r.cx, wallH / 2, zw, M.wall, M.wallEdge);
+                    });
+
+                    // 靠廊道一侧内隔墙 + 真实门洞 + 深色房门 + CAD 门弧线
+                    const swingDirX = r.side === 'L' ? -1 : 1;
+                    addWallWithDoorZ(layerWalls, layerDoors, layerCad, r.door_x, r.z0, r.z1, r.door_z, DOOR_W, wallH, swingDirX, 1);
+
+                    // 户型家具
+                    addDormFurniture(layerFurn, r);
+
+                    // 平面房号贴片（俯视/单层清晰可读）
+                    const flatMat = new THREE.MeshBasicMaterial({
+                        map: makeFloorTextTexture(no, '', null),
+                        transparent: true,
+                        depthWrite: false
+                    });
+                    const flatLbl = new THREE.Mesh(new THREE.PlaneGeometry(r.w * 0.72, r.d * 0.62), flatMat);
+                    flatLbl.rotation.x = -Math.PI / 2;
+                    flatLbl.position.set(r.cx, 0.065, r.cz);
+                    layerFlatLabels.add(flatLbl);
+
+                    // 浮空房号（悬于实心隔墙上方，单层斜视不被遮挡）
+                    const fl = makeSpriteBadge(no, 'rgba(4,18,44,0.9)', 'rgba(92,228,255,0.85)', '#eafaff', 1.25, 0.44);
+                    fl.position.set(r.cx, wallH + 0.36, r.cz);
+                    layerFloatLabels.add(fl);
+                });
+
+                // 5. 阳台（level 7、8 —— 楼中段，对面不是寝室）
+                (GEOM.balconies || []).forEach(b => {
+                    const lv0 = Math.min.apply(null, b.levels);
+                    const lv1 = Math.max.apply(null, b.levels);
+                    const z1 = Number((28.8 - (lv0 - 1) * BAY_D).toFixed(3));
+                    const z0 = Number((28.8 - lv1 * BAY_D).toFixed(3));
+                    const cz = (z0 + z1) / 2;
+                    const depth = z1 - z0;
+                    const w = b.x1 - b.x0;
+                    const cx = (b.x0 + b.x1) / 2;
+
+                    // 地台（绿色，与深蓝寝室区分）
+                    const bGeo = new THREE.BoxGeometry(w - 0.12, 0.035, depth - 0.12);
+                    const bMesh = new THREE.Mesh(bGeo, M.balconyPlate);
+                    bMesh.position.set(cx, 0.018, cz);
+                    bMesh.userData = {
+                        kind: 'balcony', no: '阳台', title: '阳台', floor: f, cid: b.cid,
+                        corridor: COR_NAME[b.cid], side: b.side === 'L' ? '西侧' : '东侧',
+                        cx: cx, cz: cz
+                    };
+                    g.add(bMesh);
+                    pickables.push(bMesh);
+                    roomEntries.push({ mesh: bMesh, floor: f, no: '阳台', kind: 'balcony', label: '阳台' });
+
+                    const be = new THREE.LineSegments(new THREE.EdgesGeometry(bGeo), M.balconyEdge);
+                    be.position.copy(bMesh.position);
+                    g.add(be);
+
+                    // 靠廊道一侧矮栏杆（外观上阳台是开放的，不做整高墙）
+                    const railH = Math.min(0.95, wallH * 0.45);
+                    const innerX = b.side === 'L' ? b.x1 : b.x0;
+                    addWallBox(layerWalls, WALL_T, railH, depth, innerX, railH / 2, cz, M.parapet, M.extWallEdge);
+
+                    // 平面标注
+                    const flatB = new THREE.Mesh(
+                        new THREE.PlaneGeometry(w * 0.68, depth * 0.34),
+                        new THREE.MeshBasicMaterial({
+                            map: makeFloorTextTexture('阳台', '', 'rgba(140,240,180,0.95)'),
+                            transparent: true, depthWrite: false
+                        })
+                    );
+                    flatB.rotation.x = -Math.PI / 2;
+                    flatB.position.set(cx, 0.072, cz);
+                    layerFlatLabels.add(flatB);
+
+                    // 浮空标注
+                    const bl = makeSpriteBadge('阳台', 'rgba(6,36,22,0.9)', 'rgba(122,240,170,0.9)',
+                        '#dcffe8', 1.45, 0.46);
+                    bl.position.set(cx, railH + 0.44, cz);
+                    layerFloatLabels.add(bl);
+                });
+
+
+                // 5. 底部公共功能带（西段：洗衣房 / 6x40 / 6x89 / 6x88；东段：6x85自习室 / 洗衣房，位于横直廊道下方）
+                const funcDividers = new Set();
+                const funcOuterX = new Set(['6.40', '15.20', '19.60', '26.80']);
+                GEOM.funcs.forEach(fu => {
+                    const fw = fu.x1 - fu.x0;
+                    const fd = fu.z1 - fu.z0;
+                    const cx = (fu.x0 + fu.x1) / 2;
+                    const cz = (fu.z0 + fu.z1) / 2;
+                    const fno = fu.baseNo ? inferRoomNo(f, fu.baseNo) : '';
+                    const displayTitle = fu.ftype === 'laundry'
+                        ? fu.kind
+                        : (fu.ftype === 'study' ? (fno + ' 自习室') : fno);
+
+                    const fGeo = new THREE.BoxGeometry(fw - 0.14, 0.035, fd - 0.14);
+                    const fMesh = new THREE.Mesh(fGeo, M.funcPlate);
+                    fMesh.position.set(cx, 0.018, cz);
+                    fMesh.userData = {
+                        kind: 'func', no: fno || fu.kind, title: displayTitle, fname: fu.kind,
+                        floor: f, cid: 'HALL', corridor: '南端横直廊道（底部）',
+                        door_x: cx, door_z: fu.z0, cx: cx, cz: cz
+                    };
+                    g.add(fMesh);
+                    pickables.push(fMesh);
+                    const fe = new THREE.LineSegments(new THREE.EdgesGeometry(fGeo), M.funcEdge);
+                    fe.position.copy(fMesh.position);
+                    g.add(fe);
+                    roomEntries.push({ mesh: fMesh, floor: f, no: fno || fu.kind, kind: 'func', label: displayTitle });
+
+                    // 东西隔墙（去重并跳过已由外墙绘制的 6.4 / 15.2 / 19.6 / 26.8 边界）
+                    [fu.x0, fu.x1].forEach(xw => {
+                        const xs = xw.toFixed(2);
+                        const key = 'F|' + xs;
+                        if (funcOuterX.has(xs) || funcDividers.has(key)) return;
+                        funcDividers.add(key);
+                        addWallBox(layerWalls, WALL_T, wallH, fd, xw, wallH / 2, cz, M.wall, M.wallEdge);
+                    });
+
+                    // 北侧靠横直廊道实心墙体 + 开洞房门（直接朝北开向横直廊道）
+                    const dw = fu.ftype === 'study' ? 1.32 : DOOR_W;
+                    addWallWithDoorX(layerWalls, layerDoors, layerCad, fu.z0, fu.x0, fu.x1, cx, dw, wallH);
+
+                    // 功能房专属家具
+                    addFuncFurniture(layerFurn, fu);
+
+                    // 平面文字标注
+                    const fTex = makeFloorTextTexture(
+                        fu.ftype === 'laundry' ? '洗衣房' : fno,
+                        fu.ftype === 'study' ? '自习室' : (fu.ftype === 'laundry' ? '公共洗烘' : '底部功能房'),
+                        'rgba(255, 214, 128, 0.85)'
+                    );
+                    const flatF = new THREE.Mesh(
+                        new THREE.PlaneGeometry(fw * 0.86, fd * 0.56),
+                        new THREE.MeshBasicMaterial({ map: fTex, transparent: true, depthWrite: false })
+                    );
+                    flatF.rotation.x = -Math.PI / 2;
+                    flatF.position.set(cx, 0.068, cz);
+                    layerFlatLabels.add(flatF);
+
+                    const fl = makeSpriteBadge(
+                        displayTitle,
+                        'rgba(46, 28, 8, 0.92)',
+                        'rgba(255, 212, 122, 0.88)',
+                        '#ffebb8',
+                        displayTitle.length > 4 ? 2.15 : 1.6,
+                        0.50
+                    );
+                    fl.position.set(cx, wallH + 0.40, cz);
+                    layerFloatLabels.add(fl);
+                });
+
+                // 6. 三座实心楼梯（向下平移，上端齐平各自浅蓝竖廊，朝向严格正对 6x01 / 6x30 / 6x79）
+                STAIRS.forEach(s => {
+                    if (f === 1) {
+                        // 一楼（地面层）不画下行梯段：用平面地块表示楼梯间，并标注
+                        const sp = new THREE.Mesh(
+                            new THREE.BoxGeometry(s.w - 0.12, 0.045, s.d - 0.12),
+                            M.stairFloorPlate
+                        );
+                        sp.position.set(s.x, 0.028, s.z);
+                        sp.userData = {
+                            kind: 'stairfloor', no: s.name, title: s.name + '（上行）',
+                            floor: 1, cid: s.cid, corridor: COR_NAME[s.cid],
+                            cx: s.x, cz: s.z
+                        };
+                        g.add(sp);
+                        pickables.push(sp);
+                        roomEntries.push({ mesh: sp, floor: 1, no: s.name, kind: 'stairfloor', label: s.name });
+
+                        const se = new THREE.LineSegments(
+                            new THREE.EdgesGeometry(new THREE.BoxGeometry(s.w - 0.12, 0.05, s.d - 0.12)),
+                            M.corridorEdge
+                        );
+                        se.position.copy(sp.position);
+                        g.add(se);
+
+                        const sflat = new THREE.Mesh(
+                            new THREE.PlaneGeometry(s.w * 0.8, s.d * 0.55),
+                            new THREE.MeshBasicMaterial({
+                                map: makeFloorTextTexture('上行', '', 'rgba(160,225,255,0.95)'),
+                                transparent: true, depthWrite: false
+                            })
+                        );
+                        sflat.rotation.x = -Math.PI / 2;
+                        sflat.position.set(s.x, 0.078, s.z);
+                        layerFlatLabels.add(sflat);
+
+                        const sbl = makeSpriteBadge(s.name, 'rgba(8,26,44,0.9)',
+                            'rgba(120,210,255,0.85)', '#e4f6ff', 1.75, 0.46);
+                        sbl.position.set(s.x, 0.9, s.z);
+                        layerFloatLabels.add(sbl);
+                    } else {
+                        const st = buildStair(s, f, floorH);
+                        layerStairs.add(st);
+                    }
+                });
+
+                // 7. 消防疏散图层与 CAD 施工图图层
+                buildEvacLayer(layerEvac, f, wallH);
+                buildCadLayer(layerCad, wallH);
+
+                // 8. 一楼入口：两个，正对两处疏散区（x 8~12、x 20~24），开在南侧横廊外墙上
+                if (f === 1) {
+                    [10.0, 22.0].forEach((ex, idx) => {
+                        const doorW = 3.2, doorH = 2.5;
+                        // 门洞：覆盖在 z=30.8 的外墙上（深色 + 发光门框）
+                        const hole = new THREE.Mesh(
+                            new THREE.BoxGeometry(doorW, doorH, 0.34),
+                            M.entranceHole
+                        );
+                        hole.position.set(ex, doorH / 2, 30.8);
+                        hole.userData = {
+                            kind: 'entrance', no: '入口' + (idx + 1),
+                            title: '一楼入口 ' + (idx + 1), floor: 1,
+                            corridor: '南侧横廊', cx: ex, cz: 30.8
+                        };
+                        g.add(hole);
+                        pickables.push(hole);
+                        roomEntries.push({ mesh: hole, floor: 1, no: '入口' + (idx + 1), kind: 'entrance', label: '入口' + (idx + 1) });
+
+                        const fr = new THREE.LineSegments(
+                            new THREE.EdgesGeometry(new THREE.BoxGeometry(doorW, doorH, 0.36)),
+                            M.entranceEdge
+                        );
+                        fr.position.copy(hole.position);
+                        g.add(fr);
+
+                        // 门外台阶平台
+                        const step = new THREE.Mesh(
+                            new THREE.BoxGeometry(doorW + 1.4, 0.16, 1.8),
+                            M.entranceStep
+                        );
+                        step.position.set(ex, 0.08, 31.9);
+                        g.add(step);
+                        const stepEdge = new THREE.LineSegments(
+                            new THREE.EdgesGeometry(new THREE.BoxGeometry(doorW + 1.4, 0.17, 1.8)),
+                            M.entranceEdge
+                        );
+                        stepEdge.position.copy(step.position);
+                        g.add(stepEdge);
+
+                        // 标注：浮空牌 + 台阶上的平面字
+                        const lbl = makeSpriteBadge('入口 ' + (idx + 1), 'rgba(4,30,20,0.94)',
+                            'rgba(140,242,190,0.95)', '#e6fff2', 1.9, 0.56);
+                        lbl.position.set(ex, doorH + 1.5, 31.3);
+                        layerFloatLabels.add(lbl);
+
+                        const eflat = new THREE.Mesh(
+                            new THREE.PlaneGeometry(doorW * 0.9, 1.0),
+                            new THREE.MeshBasicMaterial({
+                                map: makeFloorTextTexture('入口', '', 'rgba(150,245,200,0.96)'),
+                                transparent: true, depthWrite: false
+                            })
+                        );
+                        eflat.rotation.x = -Math.PI / 2;
+                        eflat.position.set(ex, 0.20, 31.9);
+                        g.add(eflat);
+
+                        // 门楣横梁（让入口在斜视时也醒目）
+                        const lintel = new THREE.Mesh(
+                            new THREE.BoxGeometry(doorW + 0.5, 0.22, 0.5), M.entranceStep
+                        );
+                        lintel.position.set(ex, doorH + 0.11, 30.9);
+                        g.add(lintel);
+                        const lintelEdge = new THREE.LineSegments(
+                            new THREE.EdgesGeometry(new THREE.BoxGeometry(doorW + 0.5, 0.23, 0.5)),
+                            M.entranceEdge
+                        );
+                        lintelEdge.position.copy(lintel.position);
+                        g.add(lintelEdge);
+                    });
+                }
+
+
+                g.add(layerWalls, layerDoors, layerFurn, layerEvac, layerCad, layerStairs, layerFlatLabels, layerFloatLabels);
+                g.userData = {
+                    floor: f,
+                    extShell: extShell,
+                    layers: {
+                        walls: layerWalls,
+                        doors: layerDoors,
+                        furn: layerFurn,
+                        evac: layerEvac,
+                        cad: layerCad,
+                        stairs: layerStairs,
+                        flatLabels: layerFlatLabels,
+                        floatLabels: layerFloatLabels
+                    }
+                };
+
+                floorGroups.push(g);
+                scene.add(g);
+                return g;
+            }
+
+            /* ---------- 实时最近疏散路径计算（沿真实竖廊/横廊通向各楼梯竖廊出口） ---------- */
+            function computeEvacRoute(u) {
+                const hallZ = (HALL.z0 + HALL.z1) / 2; // 29.8
+                let best = null;
+
+                STAIRS.forEach(s => {
+                    const targetCorX = COR_X[s.cid];
+                    const stairMouthX = s.facing === 'west' ? (s.x - s.w / 2 - 0.15) : (s.x + s.w / 2 + 0.15);
+                    const stairMouthZ = s.z;
+                    let pts = [];
+
+                    if (u.kind === 'func') {
+                        pts = [
+                            [u.cx, u.cz],
+                            [u.door_x, u.door_z],
+                            [u.door_x, hallZ],
+                            [targetCorX, hallZ],
+                            [targetCorX, stairMouthZ],
+                            [stairMouthX, stairMouthZ]
+                        ];
+                    } else if (u.cid === s.cid) {
+                        // 本楼道房间直接沿本竖廊直达本翼楼梯口，不绕行横廊
+                        pts = [
+                            [u.cx, u.cz],
+                            [u.door_x, u.door_z],
+                            [targetCorX, u.door_z],
+                            [targetCorX, stairMouthZ],
+                            [stairMouthX, stairMouthZ]
+                        ];
+                    } else {
+                        const myCorX = COR_X[u.cid];
+                        pts = [
+                            [u.cx, u.cz],
+                            [u.door_x, u.door_z],
+                            [myCorX, u.door_z],
+                            [myCorX, hallZ],
+                            [targetCorX, hallZ],
+                            [targetCorX, stairMouthZ],
+                            [stairMouthX, stairMouthZ]
+                        ];
+                    }
+
+                    let dist = 0;
+                    for (let i = 1; i < pts.length; i++) {
+                        dist += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+                    }
+                    if (!best || dist < best.dist) {
+                        best = { stair: s, dist: dist, pts: pts };
+                    }
+                });
+                return best;
+            }
+
+            function drawActiveEvacRoute(route, floor) {
+                if (activeEvacMesh) {
+                    if (activeEvacMesh.parent) activeEvacMesh.parent.remove(activeEvacMesh);
+                    activeEvacMesh.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+                    activeEvacMesh = null;
+                }
+                if (!route || !floorGroups[floor - 1]) return;
+                const grp = new THREE.Group();
+                const y = 0.14;
+                for (let i = 1; i < route.pts.length; i++) {
+                    const a = route.pts[i - 1], b = route.pts[i];
+                    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                    if (len < 0.05) continue;
+                    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, len + 0.12), M.evacActive);
+                    seg.position.set((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2);
+                    seg.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]);
+                    grp.add(seg);
+                }
+                const startDot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 20), M.evacActive);
+                startDot.position.set(route.pts[0][0], y + 0.02, route.pts[0][1]);
+                grp.add(startDot);
+
+                floorGroups[floor - 1].add(grp);
+                activeEvacMesh = grp;
+            }
+
+/* ---------- 批量高亮：站点一次送一筐，按楼栋把待送寝室全部点亮 ---------- */
+let multiHiItems = [];   // [{mesh, origMat, cage}]
+let multiFloors = {};    // {楼层: 待送间数}
+let pendingRooms = null;
+
+function clearMultiHighlight() {
+    multiHiItems.forEach(it => {
+        if (it.mesh && it.origMat) it.mesh.material = it.origMat;
+        if (it.cage && it.cage.parent) it.cage.parent.remove(it.cage);
+    });
+    multiHiItems = [];
+}
+
+function applyMultiHighlight(rooms) {
+    clearMultiHighlight();
+    multiFloors = {};
+    (rooms || []).map(String).forEach(no => {
+        const entry = roomEntries.find(e => e.kind === 'room' && String(e.no) === no);
+        if (!entry || !entry.mesh) return;
+        const mesh = entry.mesh;
+        const origMat = mesh.material;
+        mesh.material = M.hi;
+        const gp = (mesh.geometry && mesh.geometry.parameters) ? mesh.geometry.parameters : null;
+        const rw = ((gp && gp.width) ? gp.width : 3.0) + 0.08;
+        const rd = ((gp && gp.depth) ? gp.depth : 1.87) + 0.08;
+        const cage = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(rw, 2.5, rd)),
+            new THREE.LineBasicMaterial({ color: 0xffc061 })
+        );
+        cage.position.set(mesh.position.x, 1.25, mesh.position.z);
+        const fg = floorGroups[entry.floor - 1];
+        if (fg) fg.add(cage);
+        multiHiItems.push({ mesh: mesh, origMat: origMat, cage: cage });
+        multiFloors[entry.floor] = (multiFloors[entry.floor] || 0) + 1;
+    });
+    updateMultiBadges();
+}
+
+/* ---------- 待送清单轮询：订单推进到寝后高亮自动消失 ---------- */
+let pendingRoomsKey = '';
+let pendingRoomsTimer = null;
+let pendingRoomsBuilding = '';
+
+function applyPendingRooms(rooms) {
+    const key = (rooms || []).slice().sort().join(',');
+    if (key === pendingRoomsKey) return;
+    pendingRoomsKey = key;
+    pendingRooms = rooms;
+    applyMultiHighlight(rooms || []);
+}
+
+async function pollPendingRooms() {
+    if (!pendingRoomsBuilding) return;
+    const tok = document.getElementById('ds-token') ? document.getElementById('ds-token').value.trim() : '';
+    const base = document.getElementById('ds-base') ? document.getElementById('ds-base').value.trim() : '';
+    const url = (base || '') + '/api/orders/pending-rooms?building='
+        + encodeURIComponent(pendingRoomsBuilding);
+    try {
+        const resp = await fetch(url, {
+            headers: tok ? { 'x-auth-token': tok } : {},
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        applyPendingRooms(data.rooms || []);
+        const box = document.getElementById('multi-summary');
+        if (box && box.style.display !== 'none') {
+            const t = box.querySelector('span');
+            if (t) t.title = '最后更新 ' + (data.updated_at || '');
+        }
+    } catch (e) { /* 离线或未登录时静默跳过，保留上次高亮 */ }
+}
+
+function startPendingRoomsPoll(building) {
+    pendingRoomsBuilding = building || '';
+    if (pendingRoomsTimer) { clearInterval(pendingRoomsTimer); pendingRoomsTimer = null; }
+    if (!pendingRoomsBuilding) return;
+    pollPendingRooms();
+    pendingRoomsTimer = setInterval(pollPendingRooms, 5000);
+}
+
+function updateMultiBadges() {
+    document.querySelectorAll('.floor-btn').forEach(b => {
+        const f = Number(b.dataset.f);
+        const n = multiFloors[f] || 0;
+        let cnt = b.querySelector('.fcnt');
+        if (!cnt) {
+            cnt = document.createElement('span');
+            cnt.className = 'fcnt';
+            b.appendChild(cnt);
+        }
+        cnt.textContent = n ? String(n) : '';
+        cnt.style.display = n ? 'inline-flex' : 'none';
+        b.classList.toggle('has-todo', n > 0);
+    });
+    document.querySelectorAll('#floor-rail button').forEach(b => {
+        const f = Number(b.dataset.f);
+        const n = multiFloors[f] || 0;
+        if (!b.dataset.base) b.dataset.base = b.textContent.trim();
+        b.textContent = b.dataset.base + (n ? ' · ' + n : '');
+    });
+    const total = Object.values(multiFloors).reduce((a, b) => a + b, 0);
+    const box = document.getElementById('multi-summary');
+    if (box) {
+        if (total) {
+            const parts = Object.keys(multiFloors).sort((a, b) => b - a)
+                .map(f => f + 'F ' + multiFloors[f] + ' 间').join('　');
+            box.innerHTML = '<b>本栋待送 ' + total + ' 间</b><span>' + parts + '</span>';
+            box.style.display = 'block';
+        } else {
+            box.style.display = 'none';
+        }
+    }
+}
+
+
+            /* ---------- 状态与视图控制 ---------- */
+            let gap = 2.8;
+            let floorH = GEOM.floorH;
+            let wallHVal = 2.3;
+            let selectedFloor = 4;
+            let solo = false;
+            let topMode = false;
+            let spinning = true;
+            let currentMode = 'arch';
+            let showStairs = true;
+            let showWalls = true;
+            let showDoors = true;
+            let showLabels = true;
+            let showFurn = false;
+            let showEvac = false;
+            let showCad = false;
+            let highlightedMesh = null;
+            let highlightedOrigMat = null;
+            let highlightRing = null;
+            /* 待定位房号：接口数据接入并重建场景后需要重新套用（rebuildScene 会清空高亮） */
+            let pendingRoom = null;
+
+            const BUILDING_CX = (B.x0 + B.x1) / 2;
+            const BUILDING_CZ = (B.z0 + B.z1) / 2;
+
+            const sharedMaterials = new Set(Object.values(M));
+            function rebuildScene() {
+                floorGroups.forEach(g => {
+                    scene.remove(g);
+                    g.traverse(o => {
+                        if (o.geometry) o.geometry.dispose();
+                        if (o.material && !sharedMaterials.has(o.material)) {
+                            o.material.dispose();
+                        }
+                    });
+                });
+                floorGroups.length = 0;
+                roomEntries.length = 0;
+                pickables.length = 0;
+                highlightedMesh = null;
+                highlightedOrigMat = null;
+                highlightRing = null;
+                activeEvacMesh = null;
+
+                for (let f = 1; f <= 6; f++) buildFloor(f);
+                applyLayout(false);
+                renderStairControls();
+            }
+
+            function applyLayout(reframe) {
+                floorGroups.forEach((g, idx) => {
+                    const f = idx + 1;
+                    const vis = !solo || f === selectedFloor;
+                    g.visible = vis;
+                    g.position.y = solo ? 0 : (f - 1) * (floorH + gap);
+
+                    const L = g.userData.layers;
+                    L.walls.visible = showWalls;
+                    g.userData.extShell.visible = showWalls;
+                    L.doors.visible = showDoors;
+                    L.furn.visible = showFurn && (solo || f === selectedFloor);
+                    L.evac.visible = showEvac && (solo || f === selectedFloor);
+                    L.cad.visible = showCad && (solo || f === selectedFloor);
+
+                    // 楼梯显隐逻辑：整栋模式 2F~6F 向上连接各层（1F 不往地下伸出）；单层 1F 显示上行至 2F
+                    L.stairs.visible = showStairs;
+                    L.stairs.children.forEach(st => {
+                        if (st.userData && st.userData.isGroundUp) {
+                            st.visible = solo && selectedFloor === 1;
+                        } else {
+                            st.visible = true;
+                        }
+                    });
+                });
+
+                updateLabelsVisibility();
+                if (reframe !== false) {
+                    updateCameraTarget();
+                }
+            }
+
+            function updateLabelsVisibility() {
+                const isPitchTop = topMode || phi < 0.42;
+                floorGroups.forEach((g, idx) => {
+                    const f = idx + 1;
+                    const L = g.userData.layers;
+                    if (!showLabels || !g.visible) {
+                        L.flatLabels.visible = false;
+                        L.floatLabels.visible = false;
+                        return;
+                    }
+                    if (solo) {
+                        // 单层聚焦：俯视或近距均显示清晰地面房号，斜视中等角度可辅以浮空房号
+                        L.flatLabels.visible = true;
+                        L.floatLabels.visible = !isPitchTop && !topMode && radius < 46;
+                    } else {
+                        // 整栋堆叠：保持参考图般整洁通透，不堆满杂乱标签，仅顶部视角轻微可见顶层房号
+                        L.flatLabels.visible = isPitchTop && f === 6;
+                        L.floatLabels.visible = false;
+                    }
+                });
+            }
+
+            /* ---------- 丝滑阻尼相机控制器 ---------- */
+            const DEFAULT_THETA = -0.52; // 西南偏南透视构图：首屏直观呈现西楼梯开洞/朝向、南端横廊与底部功能带
+            const DEFAULT_PHI = 0.96;
+            let theta = DEFAULT_THETA;
+            let phi = DEFAULT_PHI;
+            let radius = 64;
+            let targetTheta = theta, targetPhi = phi, targetRadius = radius;
+            const target = new THREE.Vector3(BUILDING_CX, 14, BUILDING_CZ);
+            const desiredTarget = target.clone();
+
+            function normalizeAngle(rad) {
+                return ((rad + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+            }
+
+            function fitWholeRadius() {
+                const totalH = 5 * (floorH + gap) + floorH;
+                const span = Math.max(B.x1 - B.x0, B.z1 - B.z0, totalH * 1.15);
+                const vfov = camera.fov * Math.PI / 180;
+                const aspect = Math.max(0.5, camera.aspect);
+                const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
+                return Math.max(58, Math.min(150, span / (2 * Math.tan(Math.min(vfov, hfov) / 2)) * 1.32));
+            }
+
+            function fitSoloRadius(isTop) {
+                const span = Math.max(B.x1 - B.x0, B.z1 - B.z0) + (showCad ? 9.5 : 3.0);
+                const vfov = camera.fov * Math.PI / 180;
+                const aspect = Math.max(0.5, camera.aspect);
+                const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
+                const r = span / (2 * Math.tan(Math.min(vfov, hfov) / 2));
+                return Math.max(30, Math.min(125, r * (isTop ? 1.10 : 1.00)));
+            }
+
+            function updateCameraTarget() {
+                if (solo) {
+                    desiredTarget.set(BUILDING_CX, topMode ? 0 : 0.9, BUILDING_CZ);
+                    targetRadius = fitSoloRadius(topMode);
+                    if (topMode) {
+                        theta = normalizeAngle(theta);
+                        targetPhi = 0.001;
+                        targetTheta = 0;
+                    } else if (targetPhi < 0.15) {
+                        targetPhi = 0.85;
+                    }
+                } else {
+                    const totalH = 5 * (floorH + gap) + floorH;
+                    desiredTarget.set(BUILDING_CX, totalH * 0.46, BUILDING_CZ);
+                    targetRadius = fitWholeRadius();
+                }
+            }
+
+            function syncCameraTransform() {
+                if (topMode && Math.abs(phi - targetPhi) < 0.03 && Math.abs(theta - targetTheta) < 0.05) {
+                    camera.position.set(target.x, target.y + radius, target.z);
+                    camera.up.set(0, 0, -1);
+                    camera.lookAt(target.x, target.y, target.z);
+                } else {
+                    camera.up.set(0, 1, 0);
+                    camera.position.set(
+                        target.x + radius * Math.sin(phi) * Math.sin(theta),
+                        target.y + radius * Math.cos(phi),
+                        target.z + radius * Math.sin(phi) * Math.cos(theta)
+                    );
+                    camera.lookAt(target);
+                }
+            }
+
+            /* ---------- 指针交互（旋转 / 平移 / 缩放 / 点击选房） ---------- */
+            let dragging = false, lx = 0, ly = 0, moved = 0, btn = 0;
+            stage.addEventListener('pointerdown', e => {
+                if (e.target !== renderer.domElement) return;
+                dragging = true; moved = 0; lx = e.clientX; ly = e.clientY; btn = e.button;
+                try { stage.setPointerCapture(e.pointerId); } catch (_) { }
+            });
+            stage.addEventListener('pointermove', e => {
+                if (!dragging) return;
+                const dx = e.clientX - lx, dy = e.clientY - ly;
+                lx = e.clientX; ly = e.clientY;
+                moved += Math.abs(dx) + Math.abs(dy);
+
+                if (btn === 2) {
+                    const forward = new THREE.Vector3().subVectors(target, camera.position).normalize();
+                    const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+                    const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+                    const k = radius * 0.0014;
+                    desiredTarget.addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
+                    target.copy(desiredTarget);
+                } else {
+                    if (topMode) {
+                        topMode = false;
+                        document.getElementById('btn-top').classList.remove('on');
+                        targetPhi = 0.72;
+                        phi = 0.72;
+                    }
+                    targetTheta -= dx * 0.0065;
+                    targetPhi = Math.max(0.08, Math.min(1.48, targetPhi - dy * 0.0055));
+                    spinning = false;
+                    document.getElementById('btn-spin').classList.remove('on');
+                }
+            });
+            ['pointerup', 'pointercancel'].forEach(ev => stage.addEventListener(ev, () => { dragging = false; }));
+            stage.addEventListener('contextmenu', e => e.preventDefault());
+            stage.addEventListener('wheel', e => {
+                if (e.target !== renderer.domElement) return;
+                e.preventDefault();
+                targetRadius = Math.max(10, Math.min(170, targetRadius + e.deltaY * 0.038));
+            }, { passive: false });
+
+            /* ---------- 点击拾取与详情联动 ---------- */
+            const raycaster = new THREE.Raycaster();
+            const pointer = new THREE.Vector2();
+
+            function selectRoomMesh(obj, autoFocus) {
+                if (highlightedMesh && highlightedOrigMat) {
+                    highlightedMesh.material = highlightedOrigMat;
+                }
+                const u = obj.userData;
+                if (u.kind === 'room' || u.kind === 'func') {
+                    highlightedMesh = obj;
+                    highlightedOrigMat = obj.material;
+                    obj.material = M.hi;
+
+                    /* 高亮框：材质换色在斜视下几乎看不出来，另加一圈琥珀色包边 + 顶部指示锥 */
+                    if (highlightRing) {
+                        if (highlightRing.parent) highlightRing.parent.remove(highlightRing);
+                        highlightRing.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+                        highlightRing = null;
+                    }
+                    const gp = obj.geometry && obj.geometry.parameters ? obj.geometry.parameters : null;
+                    const rw = gp && gp.width ? gp.width + 0.10 : 3.0;
+                    const rd = gp && gp.depth ? gp.depth + 0.10 : 1.87;
+                    const cageH = 2.60;
+                    highlightRing = new THREE.Group();
+                    const cage = new THREE.LineSegments(
+                        new THREE.EdgesGeometry(new THREE.BoxGeometry(rw, cageH, rd)),
+                        new THREE.LineBasicMaterial({ color: 0xffc061 }));
+                    cage.position.set(u.cx, cageH / 2, u.cz);
+                    highlightRing.add(cage);
+                    const cone = new THREE.Mesh(
+                        new THREE.ConeGeometry(0.26, 0.55, 4),
+                        new THREE.MeshBasicMaterial({ color: 0xffc061 }));
+                    cone.rotation.x = Math.PI;
+                    cone.position.set(u.cx, cageH + 0.55, u.cz);
+                    highlightRing.add(cone);
+                    highlightRing.userData = { kind: 'hiRing' };
+                    if (floorGroups[u.floor - 1]) floorGroups[u.floor - 1].add(highlightRing);
+
+                    const route = computeEvacRoute(u);
+                    /* 只保留房间高亮：不再绘制实时疏散路径（金色线会和高亮混在一起） */
+
+                    const sec = (route.dist / 1.4).toFixed(0);
+                    document.getElementById('detail').innerHTML =
+                        '<h4><span>' + (u.kind === 'func' ? u.title : ('寝室 ' + u.no)) + '</span>' +
+                        '<span class="tag">' + u.floor + 'F</span></h4>' +
+                        '<div class="row"><span class="k">所属区域</span><span>' + u.corridor + '</span></div>' +
+                        (u.side ? '<div class="row"><span class="k">位置</span><span>' + u.side + '第 ' + u.seq + ' 间</span></div>' : '<div class="row"><span class="k">类型</span><span>' + u.fname + '（横廊下方底部）</span></div>') +
+                        '<div class="row"><span class="k">最近安全楼梯</span><span>' + route.stair.name + '（' + route.stair.id + '）</span></div>' +
+                        '<div class="row"><span class="k">实算疏散距离</span><span>' + route.dist.toFixed(1) + ' m（约 ' + sec + ' 秒）</span></div>';
+
+                    if (autoFocus) {
+                        selectedFloor = u.floor;
+                        solo = true;
+                        spinning = false;
+                        document.getElementById('btn-spin').classList.remove('on');
+                        syncFloorUI();
+                        applyLayout(false);
+                        desiredTarget.set(u.cx, 0.8, u.cz);
+                        targetRadius = Math.min(targetRadius, 30);
+                        if (!topMode) targetPhi = 0.72;
+                    }
+
+                    // 通知外部 Web 宿主（Vue3 / FastAPI 路由页面）
+                    try {
+                        window.parent.postMessage({
+                            type: 'roomSelected',
+                            building: '致远居6栋',
+                            floor: u.floor,
+                            room: u.no,
+                            kind: u.kind,
+                            corridor: u.corridor,
+                            nearestStair: route.stair.name,
+                            evacDistanceM: Number(route.dist.toFixed(1))
+                        }, '*');
+                    } catch (_) { }
+                } else if (u.kind === 'stair') {
+                    const sd = STAIRS.find(s => s.id === u.stairId);
+                    const facedNo = sd.facesRoomBase ? inferRoomNo(u.floor, sd.facesRoomBase) : '竖直廊道';
+                    document.getElementById('detail').innerHTML =
+                        '<h4><span>' + sd.name + '（' + sd.id + '）</span><span class="tag">安全出口</span></h4>' +
+                        '<div class="row"><span class="k">连接楼层</span><span>' + (u.floor === 1 ? '1F → 2F' : ((u.floor - 1) + 'F → ' + u.floor + 'F')) + '</span></div>' +
+                        '<div class="row"><span class="k">上楼正对</span><span>' + facedNo + '（' + FACING_LABEL[sd.facing] + '）</span></div>' +
+                        '<div class="row"><span class="k">两侧廊道</span><span>' + (sd.sideDesc || '竖廊 / 横廊') + '</span></div>' +
+                        '<div class="row"><span class="k">梯段对齐</span><span>上端与浅蓝竖廊平齐 · 楼板已开洞</span></div>';
+                } else if (u.kind === 'corridor' || u.kind === 'hall') {
+                    document.getElementById('detail').innerHTML =
+                        '<h4><span>' + (u.kind === 'hall' ? '南端横直廊道' : COR_NAME[u.cid]) + '</span><span class="tag">' + u.floor + 'F</span></h4>' +
+                        '<div class="row"><span class="k">净宽</span><span>2.0 m</span></div>' +
+                        '<div class="row"><span class="k">功能</span><span>主通行与消防疏散干道</span></div>' +
+                        '<div class="row"><span class="k">连通楼梯</span><span>西楼梯 S1 / 中楼梯 S2 / 东楼梯 S3</span></div>';
+                }
+            }
+
+            stage.addEventListener('click', e => {
+                if (e.target !== renderer.domElement || moved > 6) return;
+                const rect = renderer.domElement.getBoundingClientRect();
+                pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+                raycaster.setFromCamera(pointer, camera);
+
+                const activePickables = pickables.filter(o => {
+                    let p = o;
+                    while (p) { if (!p.visible) return false; p = p.parent; }
+                    return true;
+                });
+                const hits = raycaster.intersectObjects(activePickables, false);
+                if (!hits.length) return;
+                selectRoomMesh(hits[0].object, false);
+            });
+
+            /* ---------- 精度模式切换（建筑外观 / 消防疏散 / 户型详图 / 施工图 CAD） ---------- */
+            function setPrecisionMode(mode) {
+                currentMode = mode;
+                document.querySelectorAll('#mode-bar button[data-mode]').forEach(b => {
+                    b.classList.toggle('on', b.dataset.mode === mode);
+                });
+
+                if (mode === 'arch') {
+                    showStairs = true; showWalls = true; showDoors = true;
+                    showFurn = false; showEvac = false; showCad = false;
+                    topMode = false;
+                } else if (mode === 'evac') {
+                    solo = true;
+                    showStairs = true; showWalls = true; showDoors = true;
+                    showLabels = true; showFurn = false; showEvac = true; showCad = false;
+                    topMode = true;
+                    spinning = false;
+                } else if (mode === 'unit') {
+                    solo = true;
+                    showStairs = true; showWalls = true; showDoors = true;
+                    showLabels = true; showFurn = true; showEvac = false; showCad = false;
+                    topMode = false;
+                    spinning = false;
+                    targetPhi = 0.62;
+                } else if (mode === 'cad') {
+                    solo = true;
+                    showStairs = true; showWalls = true; showDoors = true;
+                    showLabels = true; showFurn = true; showEvac = true; showCad = true;
+                    topMode = true;
+                    spinning = false;
+                }
+
+                syncToolbarState();
+                syncFloorUI();
+                applyLayout(true);
+                renderFloorSummary();
+            }
+
+            /* ---------- 房间定位（支持输入房号、URL 参数及 postMessage） ---------- */
+            /* 房号规则：4 位数字 = 楼栋(1) + 楼层(1) + 房间序号(2)，如 6512 = 6 栋 5 层 12 号 */
+            function parseRoomNo(q) {
+                const m = String(q || '').trim().match(/^(\d)(\d)(\d{2})$/);
+                if (!m) return null;
+                const floor = parseInt(m[2], 10);
+                if (!(floor >= 1 && floor <= 6)) return null;
+                return { building: m[1], floor: floor, seq: m[3], no: m[0] };
+            }
+
+            function focusRoomByQuery(queryText) {
+                const q = String(queryText || '').trim();
+                if (!q) return false;
+                pendingRoom = q;
+                const info = parseRoomNo(q);
+
+                /* 先切到该寝室所在楼层（订单上写的寝室优先于入口参数） */
+                let floorChanged = false;
+                if (info && info.floor !== selectedFloor) {
+                    selectedFloor = info.floor;
+                    solo = true;
+                    spinning = false;
+                    document.getElementById('btn-spin').classList.remove('on');
+                    floorChanged = true;
+                }
+                syncFloorUI();
+                if (floorChanged) { applyLayout(false); renderFloorSummary(); }
+
+                let entry = roomEntries.find(e => e.kind === 'room' && e.no === q);
+                if (!entry && info) {
+                    entry = roomEntries.find(e => e.kind === 'room' && e.floor === info.floor
+                        && e.no.slice(-2) === info.seq);
+                }
+                if (!entry) {
+                    entry = roomEntries.find(e => e.no === q || e.label === q);
+                }
+                if (!entry) {
+                    entry = roomEntries.find(e => e.floor === selectedFloor && (e.label.includes(q) || e.no.includes(q)));
+                }
+                if (!entry) {
+                    entry = roomEntries.find(e => e.label.includes(q) || e.no.includes(q));
+                }
+                if (!entry) {
+                    syncToolbarState();
+                    applyLayout(true);
+                    return false;
+                }
+                selectRoomMesh(entry.mesh, true);
+                return true;
+            }
+
+            /* ---------- UI 面板渲染与绑定 ---------- */
+            function buildFloorButtons() {
+                const grid = document.getElementById('floors');
+                const rail = document.getElementById('floor-rail');
+                grid.innerHTML = '';
+                rail.innerHTML = '';
+
+                const railAll = document.createElement('button');
+                railAll.textContent = '全栋';
+                railAll.dataset.f = 'all';
+                railAll.onclick = () => {
+                    solo = false; topMode = false;
+                    syncFloorUI(); syncToolbarState(); applyLayout(true); renderFloorSummary();
+                };
+                rail.appendChild(railAll);
+                const sep = document.createElement('div');
+                sep.className = 'sep';
+                rail.appendChild(sep);
+
+                for (let f = 6; f >= 1; f--) {
+                    const tag = (f === 5 || f === 4) ? '采样层' : '推算层';
+                    const b = document.createElement('button');
+                    b.className = 'floor-btn';
+                    b.dataset.f = String(f);
+                    b.innerHTML = '<span class="n">' + f + 'F</span><span class="d">' + tag + '</span><span class="fcnt"></span>';
+                    b.onclick = () => toggleFloor(f);
+                    grid.appendChild(b);
+
+                    const rb = document.createElement('button');
+                    rb.textContent = f + 'F';
+                    rb.dataset.f = String(f);
+                    rb.onclick = () => toggleFloor(f);
+                    rail.appendChild(rb);
+                }
+            }
+
+            function toggleFloor(f) {
+                if (solo && selectedFloor === f) {
+                    solo = false;
+                    topMode = false;
+                } else {
+                    selectedFloor = f;
+                    solo = true;
+                    spinning = false;
+                }
+                syncFloorUI();
+                syncToolbarState();
+                applyLayout(true);
+                renderFloorSummary();
+            }
+
+            function syncFloorUI() {
+                document.querySelectorAll('.floor-btn').forEach(b => {
+                    b.classList.toggle('active', solo && +b.dataset.f === selectedFloor);
+                });
+                document.querySelectorAll('#floor-rail button').forEach(b => {
+                    if (b.dataset.f === 'all') b.classList.toggle('active', !solo);
+                    else b.classList.toggle('active', solo && +b.dataset.f === selectedFloor);
+                });
+                document.getElementById('btn-all-floors').classList.toggle('on', !solo);
+            }
+
+            function syncToolbarState() {
+                document.getElementById('btn-spin').classList.toggle('on', spinning);
+                document.getElementById('btn-top').classList.toggle('on', topMode);
+                document.getElementById('btn-explode').textContent = gap > 0.05 ? '层间合并' : '层间展开';
+                document.getElementById('btn-stairs').classList.toggle('on', showStairs);
+                document.getElementById('btn-walls').classList.toggle('on', showWalls);
+                document.getElementById('btn-doors').classList.toggle('on', showDoors);
+                document.getElementById('btn-labels').classList.toggle('on', showLabels);
+                document.getElementById('btn-furniture').classList.toggle('on', showFurn);
+                document.getElementById('btn-evac').classList.toggle('on', showEvac);
+                document.getElementById('btn-cad').classList.toggle('on', showCad);
+            }
+
+            function renderFloorSummary() {
+                const f = selectedFloor;
+                document.getElementById('detail').innerHTML =
+                    '<h4><span>' + (solo ? (f + 'F 单层架构') : '致远居 6 栋（整栋 6 层）') + '</span>' +
+                    '<span class="tag">' + (f === 4 || f === 5 ? '实测采样' : '标准层') + '</span></h4>' +
+                    '<div class="row"><span class="k">单层寝室</span><span>81 间（西27 / 中27 / 东27）</span></div>' +
+                    '<div class="row"><span class="k">安全疏散梯</span><span>3 座（分别朝向西/中/东竖廊）</span></div>' +
+                    '<div class="row"><span class="k">室外疏散区</span><span>2 处，净宽 4.0 m</span></div>';
+            }
+
+            function renderStairControls() {
+                const box = document.getElementById('stairs');
+                box.innerHTML = '';
+                STAIRS.forEach((s, i) => {
+                    const card = document.createElement('div');
+                    card.className = 'stair-card';
+                    card.innerHTML =
+                        '<div class="t"><span>' + s.name + '</span><span class="id">' + s.id + '</span></div>' +
+                        '<div class="slider-row" style="margin:2px 0">X 坐标 <span class="v">' + s.x.toFixed(2) + '</span>' +
+                        '<input type="range" min="1" max="35" step="0.1" value="' + s.x + '" data-i="' + i + '" data-k="x" /></div>' +
+                        '<div class="slider-row" style="margin:4px 0">Z 坐标 <span class="v">' + s.z.toFixed(2) + '</span>' +
+                        '<input type="range" min="20" max="32" step="0.1" value="' + s.z + '" data-i="' + i + '" data-k="z" /></div>' +
+                        '<div class="turn-row">' +
+                        ['south', 'north', 'west', 'east'].map(dir =>
+                            '<button data-i="' + i + '" data-dir="' + dir + '"' +
+                            (s.facing === dir ? ' class="on"' : '') + '>' + FACING_LABEL[dir] + '</button>'
+                        ).join('') +
+                        '</div>';
+                    box.appendChild(card);
+                });
+
+                box.querySelectorAll('input[type="range"]').forEach(inp => {
+                    inp.addEventListener('input', e => {
+                        const i = +e.target.dataset.i;
+                        const k = e.target.dataset.k;
+                        STAIRS[i][k] = +e.target.value;
+                        e.target.parentElement.querySelector('.v').textContent = (+e.target.value).toFixed(2);
+                        rebuildScene();
+                    });
+                });
+                box.querySelectorAll('.turn-row button').forEach(btnEl => {
+                    btnEl.addEventListener('click', () => {
+                        const i = +btnEl.dataset.i;
+                        STAIRS[i].facing = btnEl.dataset.dir;
+                        rebuildScene();
+                    });
+                });
+            }
+
+            /* ---------- 绑定全部按钮事件 ---------- */
+            document.querySelectorAll('#mode-bar button[data-mode]').forEach(b => {
+                b.addEventListener('click', () => setPrecisionMode(b.dataset.mode));
+            });
+
+            document.getElementById('btn-panel').addEventListener('click', e => {
+                const side = document.getElementById('side');
+                const collapsed = side.classList.toggle('collapsed');
+                e.currentTarget.classList.toggle('on', !collapsed);
+                setTimeout(resize, 260);
+            });
+
+            document.getElementById('btn-all-floors').addEventListener('click', () => {
+                solo = false; topMode = false;
+                syncFloorUI(); syncToolbarState(); applyLayout(true); renderFloorSummary();
+            });
+
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                solo = false; topMode = false; selectedFloor = 4; gap = 2.8; floorH = 3.0; wallHVal = 2.3; spinning = true;
+                theta = normalizeAngle(theta);
+                targetTheta = DEFAULT_THETA; targetPhi = DEFAULT_PHI;
+                document.getElementById('gap').value = gap;
+                document.getElementById('gapv').textContent = gap.toFixed(1) + ' m';
+                document.getElementById('fh').value = floorH;
+                document.getElementById('fhv').textContent = floorH.toFixed(1) + ' m';
+                document.getElementById('wallh').value = wallHVal;
+                document.getElementById('whv').textContent = wallHVal.toFixed(1) + ' m';
+                rebuildScene();
+                setPrecisionMode('arch');
+            });
+
+            document.getElementById('btn-spin').addEventListener('click', () => {
+                spinning = !spinning;
+                syncToolbarState();
+            });
+
+            document.getElementById('btn-top').addEventListener('click', () => {
+                topMode = !topMode;
+                if (topMode) {
+                    solo = true;
+                    spinning = false;
+                    showLabels = true;
+                } else {
+                    targetPhi = 0.85;
+                }
+                syncFloorUI();
+                syncToolbarState();
+                applyLayout(true);
+            });
+
+            document.getElementById('btn-explode').addEventListener('click', () => {
+                gap = gap > 0.05 ? 0 : 2.8;
+                document.getElementById('gap').value = gap;
+                document.getElementById('gapv').textContent = gap.toFixed(1) + ' m';
+                syncToolbarState();
+                applyLayout(true);
+            });
+
+            document.getElementById('btn-stairs').addEventListener('click', () => { showStairs = !showStairs; syncToolbarState(); applyLayout(false); });
+            document.getElementById('btn-walls').addEventListener('click', () => { showWalls = !showWalls; syncToolbarState(); applyLayout(false); });
+            document.getElementById('btn-doors').addEventListener('click', () => { showDoors = !showDoors; syncToolbarState(); applyLayout(false); });
+            document.getElementById('btn-labels').addEventListener('click', () => { showLabels = !showLabels; syncToolbarState(); updateLabelsVisibility(); });
+            document.getElementById('btn-furniture').addEventListener('click', () => { showFurn = !showFurn; if (showFurn && !solo) solo = true; syncFloorUI(); syncToolbarState(); applyLayout(true); });
+            document.getElementById('btn-evac').addEventListener('click', () => { showEvac = !showEvac; syncToolbarState(); applyLayout(false); });
+            document.getElementById('btn-cad').addEventListener('click', () => { showCad = !showCad; if (showCad && !solo) solo = true; syncFloorUI(); syncToolbarState(); applyLayout(true); });
+
+            document.getElementById('gap').addEventListener('input', e => {
+                gap = +e.target.value;
+                document.getElementById('gapv').textContent = gap.toFixed(1) + ' m';
+                syncToolbarState();
+                applyLayout(true);
+            });
+            document.getElementById('fh').addEventListener('input', e => {
+                floorH = +e.target.value;
+                document.getElementById('fhv').textContent = floorH.toFixed(1) + ' m';
+                rebuildScene();
+            });
+            document.getElementById('wallh').addEventListener('input', e => {
+                wallHVal = +e.target.value;
+                document.getElementById('whv').textContent = wallHVal.toFixed(1) + ' m';
+                rebuildScene();
+            });
+
+            function doSearch() {
+                const val = document.getElementById('room-search').value;
+                if (!focusRoomByQuery(val)) {
+                    document.getElementById('detail').innerHTML =
+                        '<h4>未找到目标</h4><div class="row"><span class="k">提示</span><span>请输入如 6501、6485、洗衣房</span></div>';
+                }
+            }
+            document.getElementById('btn-search').addEventListener('click', doSearch);
+            document.getElementById('room-search').addEventListener('keydown', e => {
+                if (e.key === 'Enter') doSearch();
+            });
+
+            document.getElementById('btn-export-cfg').addEventListener('click', e => {
+                const txt = JSON.stringify(STAIRS, null, 2);
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(txt).then(() => {
+                        e.target.textContent = '已复制到剪贴板 ✓';
+                        setTimeout(() => { e.target.textContent = '复制当前楼梯 JSON 参数'; }, 1800);
+                    });
+                } else {
+                    window.prompt('当前楼梯参数 JSON：', txt);
+                }
+            });
+
+            /* ---------- 路由 Query 参数 & 宿主 postMessage 双向联动 ---------- */
+            function applyRouteParams() {
+                const params = new URLSearchParams(window.location.search);
+                if (params.get('embed') === '1') {
+                    document.body.classList.add('embed');
+                    document.getElementById('side').classList.add('collapsed');
+                    document.getElementById('btn-panel').classList.remove('on');
+                }
+                const fParam = parseInt(params.get('floor'), 10);
+                if (fParam >= 1 && fParam <= 6) {
+                    selectedFloor = fParam;
+                    solo = true;
+                    spinning = false;
+                }
+                const viewParam = params.get('view');
+                if (viewParam === 'plan') {
+                    solo = true;
+                    topMode = true;
+                    spinning = false;
+                    showLabels = true;
+                }
+                const modeParam = params.get('mode');
+                if (['arch', 'evac', 'unit', 'cad'].includes(modeParam)) {
+                    setPrecisionMode(modeParam);
+                } else if (fParam || viewParam) {
+                    syncFloorUI();
+                    syncToolbarState();
+                    applyLayout(true);
+                    renderFloorSummary();
+                }
+                const roomParam = params.get('room');
+                if (roomParam) {
+                    focusRoomByQuery(roomParam);
+                }
+            }
+
+            window.addEventListener('message', ev => {
+                const msg = ev.data;
+                if (!msg || typeof msg !== 'object') return;
+                if (msg.type === 'setFloor') {
+                    if (msg.floor === 'all' || !msg.floor) {
+                        solo = false; topMode = false;
+                    } else if (msg.floor >= 1 && msg.floor <= 6) {
+                        selectedFloor = Number(msg.floor);
+                        solo = true;
+                        spinning = false;
+                    }
+                    syncFloorUI(); syncToolbarState(); applyLayout(true); renderFloorSummary();
+                } else if (msg.type === 'focusRoom' && msg.room) {
+                    focusRoomByQuery(msg.room);
+                } else if (msg.type === 'setMode' && ['arch', 'evac', 'unit', 'cad'].includes(msg.mode)) {
+                    setPrecisionMode(msg.mode);
+                }
+            });
+
+            /* ---------- 窗口自适应与动画主循环 ---------- */
+            function resize() {
+                const w = Math.max(1, stage.clientWidth);
+                const h = Math.max(1, stage.clientHeight);
+                renderer.setSize(w, h);
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+            }
+            window.addEventListener('resize', resize);
+
+            buildFloorButtons();
+            rebuildScene();
+            resize();
+            targetRadius = fitWholeRadius();
+            radius = targetRadius;
+            syncFloorUI();
+            syncToolbarState();
+            renderFloorSummary();
+            applyRouteParams();
+            syncCameraTransform();
+
+            document.getElementById('loading').classList.add('hide');
+            setTimeout(() => {
+                const el = document.getElementById('loading');
+                if (el) el.remove();
+            }, 320);
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if (spinning && !dragging && !topMode) {
+                    targetTheta += 0.0022;
+                }
+                // 丝滑惯性阻尼插值
+                theta += (targetTheta - theta) * 0.1;
+                phi += (targetPhi - phi) * 0.1;
+                radius += (targetRadius - radius) * 0.1;
+                target.lerp(desiredTarget, 0.12);
+
+                syncCameraTransform();
+                updateLabelsVisibility();
+                renderer.render(scene, camera);
+            }
+    /* ================================================================
+               数据源适配层：对接 campus_delivery 的 /api/spaces/*
+               ------------------------------------------------------------
+               映射原则：接口 x/y 是「疏散图矢量平面」0~1 归一化，其板块/疏散区比例与本模型
+               世界坐标系不同（接口 C1 中心 0.16，模型 4/32=0.125），线性映射会整体错位。
+               所以位置用 seq 对齐楼列模数（保持 15/13 结构），房号取接口值；
+               接口原始 x/y/side/seq/nearest_stair 带进 userData 供核对与寻路。
+               注意方向相反：接口 seq=1 在最北（y 最小），模型 seq=1 紧邻横廊（最南）。
+               ================================================================ */
+            const DS = {
+                base: '', token: '', mode: 'local', spots: [], skeleton: null,
+                verified: false, tasks: null, lastFloor: 5,
+            };
+
+            function dsSetStatus(msg, cls) {
+                const el = document.getElementById('ds-status');
+                if (!el) return;
+                el.textContent = msg;
+                el.className = 'ds-status' + (cls ? ' ' + cls : '');
+            }
+            function dsSetBadge(text, ok) {
+                const el = document.getElementById('ds-badge');
+                if (!el) return;
+                el.textContent = text;
+                el.className = 'ds-badge' + (ok ? ' ok' : '');
+            }
+            function dsHeaders() {
+                const h = { 'Accept': 'application/json' };
+                if (DS.token) h['x-auth-token'] = DS.token;
+                return h;
+            }
+            async function dsGet(path) {
+                const url = (DS.base || '') + path;
+                const r = await fetch(url, { headers: dsHeaders() });
+                if (!r.ok) {
+                    let detail = '';
+                    try { const j = await r.json(); detail = j.detail || ''; } catch (e) { }
+                    throw new Error(r.status + ' ' + (detail || r.statusText));
+                }
+                return await r.json();
+            }
+
+            /* 接口 room_spots → 模型世界房间
+               楼列模数：每条楼道左列 x∈[cx-1-3, cx-1]，右列 x∈[cx+1, cx+1+3]
+               level 1 紧邻横廊 z=28.8，向北每格 BAY_D；楼梯所在列从 level 2 起 */
+            function apiSpotsToWorld(spots) {
+                const stairSlots = (GEOM.stairs || []).map(s => s.slot || null).filter(Boolean);
+                const byCol = {};
+                spots.forEach(sp => {
+                    const key = sp.corridor + '|' + sp.side;
+                    (byCol[key] = byCol[key] || []).push(sp);
+                });
+                const out = [];
+                Object.keys(byCol).forEach(key => {
+                    const [cid, side] = key.split('|');
+                    const list = byCol[key];
+                    /* 接口 seq=1 在最北；模型 seq=1 在最南 → 反转 */
+                    /* 接口 y：0=北、1=南；模型 level 1=最南（紧邻下端横廊）
+                       → y 大的排前，依次拿 level 递增 */
+                    list.sort((a, b) => (b.y || 0) - (a.y || 0));
+                    const cx = GEOM.corridorX[cid];
+                    if (cx === undefined) return;
+                    const x0 = side === 'L' ? cx - 1 - GEOM.roomDepth : cx + 1;
+                    const x1 = x0 + GEOM.roomDepth;
+                    const doorX = side === 'L' ? x1 : x0;
+                    /* 该列 level 1 是否被楼梯占用 */
+                    const stairHere = stairSlots.some(sl => sl.x0 >= x0 - 0.01 && sl.x1 <= x1 + 0.01);
+                    const startLevel = stairHere ? 2 : 1;
+                    /* 该列是否为阳台预留格（阳台占 2 格，房间顺延） */
+                    const skip = new Set();
+                    (GEOM.balconies || []).forEach(b => {
+                        if (b.cid === cid && b.side === side) (b.levels || []).forEach(l => skip.add(l));
+                    });
+                    let cur = startLevel;
+                    list.forEach((sp, idx) => {
+                        while (skip.has(cur)) cur++;   // 跳过阳台格
+                        const level = cur;
+                        cur++;
+                        const z1 = Number((28.8 - (level - 1) * BAY_D).toFixed(3));
+                        const z0 = Number((28.8 - level * BAY_D).toFixed(3));
+                        const cz = Number(((z0 + z1) / 2).toFixed(3));
+                        out.push({
+                            no: String(sp.room_no), cid: cid, side: side, seq: idx + 1, level: level,
+                            x0: x0, x1: x1, z0: z0, z1: z1,
+                            cx: (x0 + x1) / 2, cz: cz,
+                            w: x1 - x0, d: Number((z1 - z0).toFixed(3)),
+                            door_x: doorX, door_z: cz,
+                            /* 接口原始字段（核对 / 寻路用） */
+                            api: {
+                                id: sp.id, x: sp.x, y: sp.y, w: sp.w, h: sp.h,
+                                seq: sp.seq, nearest_stair: sp.nearest_stair, tags: sp.tags || [],
+                            },
+                        });
+                    });
+                });
+                return out;
+            }
+
+            /* 拉取并应用某栋某层的空间数据 */
+            async function dsLoad(building, floor) {
+                const b = building || document.getElementById('ds-building').value;
+                const f = floor || DS.lastFloor || 5;
+                DS.base = document.getElementById('ds-base').value.trim();
+                DS.token = document.getElementById('ds-token').value.trim();
+                dsSetStatus('正在拉取 ' + b + ' ' + f + ' 层…');
+                try {
+                    const floors = await dsGet('/api/spaces/buildings/' + encodeURIComponent(b) + '/floors');
+                    const fl = (floors || []).find(x => x.floor === f);
+                    const rooms = await dsGet('/api/spaces/buildings/' + encodeURIComponent(b)
+                        + '/floors/' + f + '/rooms');
+                    if (!rooms || !rooms.length) {
+                        dsSetStatus(b + ' ' + f + ' 层接口无寝室点位（仅骨架）→ 继续用内置几何', 'warn');
+                        dsSetBadge('接口无点位', false);
+                        DS.mode = 'local';
+                        return false;
+                    }
+                    DS.spots = rooms;
+                    DS.skeleton = fl ? fl.skeleton : null;
+                    DS.verified = !!(fl && fl.verified);
+                    DS.lastFloor = f;
+
+                    const world = apiSpotsToWorld(rooms);
+                    if (!world.length) {
+                        dsSetStatus('接口点位无法映射到模型（楼道编号不匹配）→ 用内置几何', 'warn');
+                        dsSetBadge('映射失败', false);
+                        DS.mode = 'local';
+                        return false;
+                    }
+                    /* 缺列兜底：接口只录了部分楼道时，缺失的整列用内置几何补上，
+                       否则会出现“某条廊道左右房间全空”的假象（曾有 C3 整列未录点位） */
+                    const key = r => r.cid + '|' + r.side;
+                    const has = new Set(world.map(key));
+                    const missing = {};
+                    BASE_ROOMS.forEach(r => { if (!has.has(key(r))) missing[key(r)] = true; });
+                    const filledKeys = Object.keys(missing);
+                    filledKeys.forEach(k => {
+                        const [cid, side] = k.split('|');
+                        BASE_ROOMS.filter(r => r.cid === cid && r.side === side)
+                            .forEach(r => world.push(Object.assign({}, r)));
+                    });
+                    GEOM.rooms_floor5 = world;
+                    DS.mode = 'api';
+                    if (typeof rebuildScene === 'function') rebuildScene();
+                    /* 重建会清掉高亮/楼层选择，这里把入口带来的房号重新套用一次 */
+                    if (pendingRoom) setTimeout(() => focusRoomByQuery(pendingRoom), 0);
+                if (pendingRooms) setTimeout(() => applyMultiHighlight(pendingRooms), 0);
+                    dsSetBadge('接口数据 · ' + world.length + ' 间', true);
+                    dsSetStatus('已接入：' + b + ' ' + f + ' 层 ' + rooms.length + ' 个点位 → 模型 '
+                        + world.length + ' 间。'
+                        + (filledKeys.length
+                            ? '⚠ 接口缺 ' + filledKeys.join('、') + ' 整列点位，已用内置几何补齐（该列房号为推算值）。'
+                            : '')
+                        + (DS.verified ? '已人工校对。' : '⚠ verified=False，尚未人工校对，仅展示。'), 'ok');
+                    return true;
+                } catch (err) {
+                    DS.mode = 'local';
+                    dsSetBadge('接口不可用', false);
+                    dsSetStatus('接口调用失败：' + err.message
+                        + ' → 继续用内置几何（离线可用）。检查后端地址与 token。', 'err');
+                    return false;
+                }
+            }
+
+            async function dsLoadBuildings() {
+                DS.base = document.getElementById('ds-base').value.trim();
+                DS.token = document.getElementById('ds-token').value.trim();
+                dsSetStatus('正在拉取楼栋列表…');
+                try {
+                    const list = await dsGet('/api/spaces/buildings');
+                    const sel = document.getElementById('ds-building');
+                    sel.innerHTML = '';
+                    (list || []).forEach(it => {
+                        const o = document.createElement('option');
+                        o.value = it.building;
+                        o.textContent = it.building + '（' + it.floor_count + ' 层，校对 '
+                            + it.verified_floors + '）';
+                        sel.appendChild(o);
+                    });
+                    dsSetStatus('楼栋列表已更新：' + (list || []).length + ' 栋。', 'ok');
+                } catch (err) {
+                    dsSetStatus('楼栋列表失败：' + err.message, 'err');
+                }
+            }
+
+            async function dsLoadTasks() {
+                const b = document.getElementById('ds-building').value;
+                const f = DS.lastFloor || 5;
+                dsSetStatus('正在拉取 ' + b + ' ' + f + ' 层待送任务…');
+                try {
+                    const r = await dsGet('/api/spaces/tasks?building=' + encodeURIComponent(b)
+                        + '&floor=' + f);
+                    DS.tasks = r;
+                    if (!r.verified) {
+                        dsSetStatus('该层 verified=False：' + (r.hint || '尚未人工校对') + ' → 不出任务清单。', 'warn');
+                        return;
+                    }
+                    const rooms = (r.tasks || []).map(t => t.room_no);
+                    dsSetStatus('本层待送 ' + rooms.length + ' 间：' + (rooms.join('、') || '无'), 'ok');
+                } catch (err) {
+                    dsSetStatus('任务清单失败：' + err.message + '（该接口需 admin/rider 角色）', 'err');
+                }
+            }
+
+            function dsUseLocal() {
+                DS.mode = 'local';
+                GEOM.rooms_floor5 = BASE_ROOMS;
+                if (typeof rebuildScene === 'function') rebuildScene();
+                if (pendingRoom) setTimeout(() => focusRoomByQuery(pendingRoom), 0);
+                if (pendingRooms) setTimeout(() => applyMultiHighlight(pendingRooms), 0);
+                dsSetBadge('内置几何', false);
+                dsSetStatus('已切回内置几何（离线可用）。');
+            }
+
+            function dsInit() {
+                const q = new URLSearchParams(location.search);
+                const base = q.get('api') || sessionStorage.getItem('ds_base') || '';
+                const token = q.get('token') || sessionStorage.getItem('ds_token') || '';
+                document.getElementById('ds-base').value = base;
+                document.getElementById('ds-token').value = token;
+                const save = () => {
+                    sessionStorage.setItem('ds_base', document.getElementById('ds-base').value.trim());
+                    sessionStorage.setItem('ds_token', document.getElementById('ds-token').value.trim());
+                };
+                document.getElementById('ds-base').addEventListener('change', save);
+                document.getElementById('ds-token').addEventListener('change', save);
+                document.getElementById('ds-btn-load').addEventListener('click', () => { save(); dsLoad(); });
+                document.getElementById('ds-btn-local').addEventListener('click', dsUseLocal);
+                document.getElementById('ds-btn-buildings').addEventListener('click', () => { save(); dsLoadBuildings(); });
+                document.getElementById('ds-btn-tasks').addEventListener('click', () => { save(); dsLoadTasks(); });
+                /* ?api=...&token=... 时自动接入 */
+                /* ?rooms=6525,6523,... 批量高亮的待送寝室 */
+                const roomsParam = q.get('rooms');
+                if (roomsParam) {
+                    pendingRooms = roomsParam.split(',').map(x => x.trim()).filter(Boolean);
+                }
+                if (base || token) dsLoad(q.get('building') || undefined, q.get('floor') ? +q.get('floor') : undefined);
+                else if (pendingRooms) setTimeout(() => applyMultiHighlight(pendingRooms), 400);
+            startPendingRoomsPoll(q.get('building') || '致远居6栋');
+            if (q.get('from') === 'system') {
+                const back = document.getElementById('back-sys');
+                if (back) back.classList.add('on');
+            }
+            /* 读取后立刻从地址栏抹掉 token，避免留在浏览器历史/截图里 */
+            if (q.get('token')) {
+                try { history.replaceState({}, '', location.pathname); } catch (e) { }
+            }
+            }
+            /* 脚本在 body 末尾执行，DOM 已就绪 → 直接初始化（DOMContentLoaded 可能已错过） */
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', () => setTimeout(dsInit, 60));
+        } else {
+            setTimeout(dsInit, 60);
+        }
+
+            /* 调试句柄：顶层 const 在外部抓取工具里读不到，挂到 window 便于核验 */
+            window.__TWIN = {
+                get GEOM() { return GEOM; },
+                get DS() { return DS; },
+                get scene() { return scene; },
+                get floorGroups() { return floorGroups; },
+                get pickables() { return pickables; },
+                get roomEntries() { return roomEntries; },
+                apiSpotsToWorld: apiSpotsToWorld,
+                dsLoad: dsLoad,
+                dsUseLocal: dsUseLocal,
+                rebuildScene: (typeof rebuildScene === 'function') ? rebuildScene : null,
+            };
+            animate();
+        }
+
+    </script>
+</body>
+
+</html>

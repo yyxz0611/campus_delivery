@@ -12,12 +12,13 @@ from langchain_core.tools import tool
 from sqlalchemy import select
 
 from ... import models
+from ...constants import DELIVERY_ROLES
 from ...services import notification_service, order_service
 from ...services.building_service import same_building
 from ..context import get_current_user, get_db
 
-ROLES = ("admin", "rider", "student")
-ROLE_NAMES = {"admin": "管理员", "rider": "骑手", "student": "学生"}
+ROLES = ("admin", "driver", "station", "student")
+ROLE_NAMES = {"admin": "管理员", "driver": "配送车驾驶员", "station": "楼下站点人员", "student": "学生"}
 
 
 @tool
@@ -25,7 +26,7 @@ def send_notification(target: str, title: str, content: str, order_no: str = "")
     """向目标发送一条通知，消息会出现在对方 App 的「通知中心」里。
 
     参数：
-    - target：通知目标。填 "admin" / "rider" / "student" 表示按角色通知该角色所有人；
+    - target：通知目标。填 "admin" / "driver" / "station" / "student" 表示按角色通知该角色所有人；
       填 "user:13800138000" 表示只通知该手机号对应的用户。
     - title：通知标题，一句话概括。
     - content：通知正文，把要告知对方的内容写清楚（不要编造订单号、金额、承诺）。
@@ -108,7 +109,7 @@ def _can_access_order(db, order: models.Order, current: tuple[int, str] | None) 
     uid, role = current
     if role == "admin":
         return True
-    if role == "rider":
+    if role in DELIVERY_ROLES:
         return order.rider_user_id == uid
     if role == "student":
         user = db.get(models.User, uid)

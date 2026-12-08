@@ -41,19 +41,20 @@ python scripts/align_schema.py     # 表结构对齐（新增字段后必跑）
 
 ```
 app/
-  main.py          # 应用装配：10 个 router 挂载 + /static 静态目录
+  main.py          # 应用装配：15 个 router 挂载 + /static 静态目录 + 静态页（/space-twin 等）
   config.py        # 环境变量与配置读取
   database.py      # engine / SessionLocal / get_db / Base
-  models.py        # 12 张表的 ORM 定义（唯一数据模型来源）
+  models.py        # 19 张表的 ORM 定义（唯一数据模型来源）
   schemas.py       # Pydantic 出入参模型
   security.py      # make_token / parse_token（HMAC token）
   redis_client.py  # Redis 连接与降级
   huawei.py        # 华为云 OCR 等 SDK 封装
   constants.py     # 领域常量（配送节点类型、订单状态、角色名）
-  routers/         # 10 个路由模块：orders/auth/tracking/photos/anomalies/
-                   #   dispatch/notifications/admin/balance/assistant
-  services/        # 19 个业务服务，路由只做参数装配，业务逻辑在 service 层
-  agents/          # LangGraph 编排（Supervisor → 业务子 Agent）
+  routers/         # 15 个路由模块：orders/auth/tracking/photos/anomalies/
+                   #   dispatch/notifications/admin/balance/assistant/ops/spaces/
+                   #   chats/feedback/integration
+  services/        # 22 个业务服务，路由只做参数装配，业务逻辑在 service 层
+  agents/          # LangGraph 编排（Supervisor → 业务子 Agent），13 个 @tool
 frontend/          # Vue3 单页应用
 tests/             # pytest：test_api / test_agents_graph / test_assistant_sessions
 scripts/           # align_schema.py 等运维脚本
@@ -63,7 +64,7 @@ scripts/           # align_schema.py 等运维脚本
 
 ---
 
-## 4. 数据模型（12 表）
+## 4. 数据模型（19 表）
 
 | 表 | 用途 | 关键约束 |
 |---|---|---|
@@ -78,14 +79,21 @@ scripts/           # align_schema.py 等运维脚本
 | `notification_subscriptions` | 通知订阅 | |
 | `notifications` | 持久化通知 | `target_role` / `target_user_id` / `event_type` 索引 |
 | `notification_user_states` | 每人已读 / 删除状态 | `(notification_id, user_id)` unique |
-| `balance_transactions` | 余额流水 | `amount` 正数入账、负数扣减 |
+| `balance_transactions` | 余额流水 | `amount` 正数入账、负数扣减；`type=penalty` 为责任扣款 |
+| `order_pings` | 位置心跳（每 5 秒） | 与业务节点分离，纯位置采样 |
+| `feedbacks` | 反馈报修（平台系统问题） | 独立流程，不占订单异常 |
+| `chat_threads` / `chat_messages` | 私聊会话与消息 | 一对一；`order_id` 用于相关性判定 |
+| `chat_contact_hides` | 联系人隐藏 | `(user_id, peer_id)` unique；隐藏非拉黑 |
+| `building_floors` / `room_spots` | 楼栋楼层骨架与寝室点位 | `verified` 闸门决定能否用于配送决策 |
 
 **不得凭印象写的枚举值**（以 `constants.py` 与模型注释为准）：
 
 - 订单状态：`pending` 等，写代码前先读 `constants.py`
 - 配送节点：`pickup` / `external_handover` / `internal_transport` / `site_arrival` / `dorm_delivery` / `completed`
-- 异常类型：`lost` / `not_delivered`；异常状态：`pending` / `investigating` / `located` / `compensated` / `resolved`
-- 角色：`admin` / `rider` / `student`
+- 异常类型：`lost` / `not_delivered` / `other`；异常状态：`pending` / `investigating` / `located` / `compensated` / `resolved`
+- 异常工单五阶段（`anomalies.stage`）：`intake` / `verify` / `action` / `close` / `retro`
+- 异常定责（`anomalies.attribution`）：`merchant` / `rider` / `station` / `student` / `force_majeure` / `platform`
+- 角色：`admin` / `driver` / `station` / `student`（`rider` 为历史值，已迁移）
 
 ---
 
@@ -126,7 +134,7 @@ token 从 `x-auth-token` 请求头读取，用 `security.parse_token()` 解析�
 一次变更只做一件事，完成后立即提交，提交信息说明「改了什么 + 为什么」。跨模块改动拆成多次提交，便于回溯与回退。
 
 **D4 · 改完必自检**
-每次改动后必须执行 `python tools/selfcheck.py`，退出码为 0 才算完成。该脚本检查五项：语法编译、路由基线（48 个接口）、表清单（12 张表）、敏感信息、SQL 安全闸门。
+每次改动后必须执行 `python tools/selfcheck.py`，退出码为 0 才算完成。该脚本检查五项：语法编译、路由基线（79 个接口）、表清单（19 张表）、敏感信息、SQL 安全闸门。
 新增接口会被自动放行；删除或修改已有接口签名会被拦截——确需改动时先 `tools/selfcheck.py --init` 重建基线，并在提交信息中写明原因。
 需要回归时加 `--with-tests`，但沙箱环境 `test_api.py` 会因禁 socket 报 `WinError 10051`，属环境限制，不是代码缺陷。
 涉及前端则实际打开页面确认。只报告「应当可用」不算完成。
@@ -139,7 +147,7 @@ token 从 `x-auth-token` 请求头读取，用 `security.parse_token()` 解析�
 - 鉴权已收口到 HTTP 接口层（3.4）：管理类接口仅管理员、订单写操作仅骑手本人订单或管理员、学生只读；鉴权判定写在路由函数体内，便于不依赖 socket 的服务层级回归测试
 
 **D6 · 新功能以追加实现**
-新增模块只允许「新建文件 + 在 `main.py` 追加一行 `include_router`」，不得改动已有 48 个接口的路由函数签名与实现。需要复用逻辑时调用 `services` 层，不要复制粘贴，也不要顺手重构无关代码。
+新增模块只允许「新建文件 + 在 `main.py` 追加一行 `include_router`」，不得改动已有 79 个接口的路由函数签名与实现。需要复用逻辑时调用 `services` 层，不要复制粘贴，也不要顺手重构无关代码。
 例外（已授权并已完成）：3.4 鉴权收口为管理类接口与订单写操作**补了鉴权判定**（签名新增 `x_auth_token` 头参数），属安全缺陷修复，不算破坏性改动。
 
 ---
@@ -162,6 +170,16 @@ token 从 `x-auth-token` 请求头读取，用 `security.parse_token()` 解析�
    管理员自己输入的搜索词不受影响。
    新增文本输入框时统一按语义标注 `type` / `name` / `autocomplete`，并把「手机号/姓名/邮箱」类词从 placeholder 换成中性说法。
 7. **多车路线不要叠在一张图**：多趟车的折线叠画会让人分不清；用标签切换单图显示，路线只画到当前待送楼栋。
+8. **状态机的门禁字段必须与输入控件同阶段**（2026-12-08 实测连踩 5 次）：推进到 X 阶段所要求的字段，
+   必须能在 **X 的前一个阶段**填到。典型死锁：把「定位环节」从受理移到核查后，后端 `gate_check` 仍要求
+   `located_node_type` 非空 → 受理阶段无输入入口 → 推不动。改状态机时先列「每个 gate 要求哪些字段」，
+   再逐项确认该阶段的 UI 是否都提供了入口。校验工具：`lab_report/check_deadlock2.py`。
+9. **Vue 3 的 v-model 不能绑动态属性**（2026-12-07 实测）：`<input v-model="a._xxx">`（`a` 为 v-for 元素、
+   `_xxx` 运行时才挂上）在 Vue 3 Proxy 下不可靠，用户输入不会回写。必须把值收进 data 里**显式声明**的
+   对象（如 `caseInputs: {}`，绑定 `caseInputs[a.id].field`）。
+10. **全文替换前先数出现次数**（2026-12-08 实测）：`str.replace(old, new)` 替换**所有**匹配位置。
+    改 `map.setFitView()` 时该语句在两个函数里都存在，一并替换导致另一函数引用了作用域外变量，
+    运行时报 `ReferenceError: nodes is not defined`。跨函数替换必须加更长上下文锚点限定到唯一位置。
 
 ---
 

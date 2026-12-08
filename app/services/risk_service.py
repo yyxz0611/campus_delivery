@@ -17,10 +17,38 @@ PHOTO_RISK_BLACK = 60
 PHOTO_RISK_FLOWER = 30
 PHOTO_RISK_BLURRY = 20
 PHOTO_RISK_REVIEW = 10
+# 关键节点（校外交接 / 到寝交接）缺证：每个缺证节点 +50，不阻断配送流程
+PHOTO_RISK_MISSING_PROOF = 50
+# 寝室号与订单不符：补拍解决不了，可能送错房间；到寝交接时不符直接计 100
+PHOTO_RISK_MISMATCH = 70
 
 
-def photo_risk_weight(audit_result: dict) -> tuple[int, str]:
-    """根据单张照片的审核结果计算风险权重，返回 (权重, 原因)。"""
+def missing_proof_nodes(order: models.Order) -> list[str]:
+    """返回已发生的关键节点中缺少照片凭证的节点中文名列表。
+
+    规则：PHOTO_REQUIRED_NODES（校外交接 / 到寝交接）为取证责任点，
+    节点已生成但该节点没有任何照片，即视为缺证。
+    """
+    from ..constants import NODE_LABELS, PHOTO_REQUIRED_NODES
+
+    photo_node_ids = {p.node_id for p in (getattr(order, "photos", []) or []) if p.node_id}
+    missing: list[str] = []
+    for n in getattr(order, "nodes", []) or []:
+        if n.node_type in PHOTO_REQUIRED_NODES and n.id not in photo_node_ids:
+            missing.append(NODE_LABELS.get(n.node_type, n.node_type))
+    return missing
+
+
+def photo_risk_weight(audit_result: dict, node_type: str = "") -> tuple[int, str]:
+    """根据单张照片的审核结果计算风险权重，返回 (权重, 原因)。
+
+    寝室号「读到但不符」优先于质量问题：补拍能解决的不算高风险，补拍解决不了的才算。
+    """
+    if audit_result.get("room_mismatch"):
+        reason = audit_result.get("room_mismatch_reason") or "寝室号与订单不符"
+        if node_type == "dorm_delivery":
+            return 100, "到寝交接时寝室号与订单不符，可能送错房间：" + reason
+        return PHOTO_RISK_MISMATCH, reason
     if audit_result.get("is_black"):
         return PHOTO_RISK_BLACK, "交接照片为黑图，无有效内容"
     if audit_result.get("is_flower_noise"):
@@ -45,7 +73,8 @@ def _photo_risk(order: models.Order) -> tuple[int, str]:
     best_weight = 0
     best_reason = ""
     for p in latest_by_node.values():
-        w, reason = photo_risk_weight(p.audit_result or {})
+        node_type = p.node.node_type if getattr(p, "node", None) else ""
+        w, reason = photo_risk_weight(p.audit_result or {}, node_type=node_type)
         if w > best_weight:
             best_weight = w
             best_reason = reason
@@ -99,6 +128,12 @@ def assess_risk(order: models.Order, has_anomaly: bool = False) -> dict:
     if photo_score > 0:
         score += photo_score
         reasons.append(photo_reason)
+
+    # 5. 关键节点缺证：校外交接 / 到寝交接已发生但没有照片，每个缺证节点 +50
+    missing = missing_proof_nodes(order)
+    if missing:
+        score += PHOTO_RISK_MISSING_PROOF * len(missing)
+        reasons.append("关键节点缺少照片凭证：" + "、".join(missing))
 
     score = max(0, min(score, 100))
     if score >= 60:

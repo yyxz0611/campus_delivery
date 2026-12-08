@@ -4,9 +4,11 @@
 """
 from __future__ import annotations
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..constants import DELIVERY_ROLES
 from .building_service import same_building
 
 
@@ -17,8 +19,8 @@ def can_access_order(db: Session, order: models.Order, current: tuple[int, str] 
     uid, role = current
     if role == "admin":
         return True
-    if role == "rider":
-        return order.rider_user_id == uid
+    if role in DELIVERY_ROLES:
+        return _delivery_can_touch(db, order, uid, role)
     if role == "student":
         user = db.get(models.User, uid)
         if user is None:
@@ -38,6 +40,34 @@ def can_write_order(db: Session, order: models.Order, current: tuple[int, str] |
     uid, role = current
     if role == "admin":
         return True
-    if role == "rider":
-        return order.rider_user_id == uid
+    if role in DELIVERY_ROLES:
+        return _delivery_can_touch(db, order, uid, role)
+    return False
+
+
+def _delivery_can_touch(db: Session, order: models.Order, uid: int, role: str) -> bool:
+    """配送侧能否看/操作这一单。
+
+    · 自己负责的单 -> 可以
+    · 运输车师傅：该单在自己任一车次的 order_ids 里 -> 可以（车上的货要能推进）
+    · 楼下站点人员：该单在本人负责楼栋，或已进站点待送 -> 可以（要送上楼）
+    """
+    if order.rider_user_id == uid:
+        return True
+    user = db.get(models.User, uid)
+    if user is None:
+        return False
+    if role == "driver":
+        if not user.name:
+            return False
+        trips = db.scalars(
+            select(models.VehicleTrip).where(models.VehicleTrip.driver_name == user.name)
+        ).all()
+        for t in trips:
+            if order.id in (t.order_ids or []):
+                return True
+        return False
+    # station：只负责自己的楼栋
+    if user.dorm_building and same_building(user.dorm_building, order.dorm_building):
+        return True
     return False

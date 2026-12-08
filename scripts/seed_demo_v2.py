@@ -6,7 +6,7 @@
 特点：
 - 楼栋名故意混用「致远居1栋」「致远居一栋」「致远居 1 号楼」三种写法，
   其中一部分绕过归一直接入库（模拟历史存量数据），另一半走正常录入路径（自动归一）；
-- 含学生/骑手账号，便于登录三种身份核对消息中心的隔离与分角色文案；
+- 含学生与两个配送岗位（配送车驾驶员 / 楼下站点人员）账号，便于登录多种身份核对消息中心的隔离与分角色文案；
 - 含节点照片（正常图 / 黑图）与对应审核结论、风险预警通知。
 
 可重复运行：每次先清空业务表再重建（users 与凭据保留并按需补齐）。
@@ -56,9 +56,9 @@ STUDENTS = [
     ("李娜", "13711100002", "致远居2栋", "503"),
     ("王强", "13711100003", "致远居 3 号楼", "201"),
 ]
-RIDERS = [
-    ("刘骑手", "13722200001"),
-    ("陈骑手", "13722200002"),
+DELIVERY_STAFF = [
+    ("刘师傅（配送车驾驶员）", "13722200001", "driver"),
+    ("陈师傅（楼下站点）", "13722200002", "station"),
 ]
 PASSWORD = "Pass1234"
 
@@ -82,6 +82,18 @@ def ensure_user(db, name: str, phone: str, role: str, dorm_building: str = "", d
         user, _ = auth_service.register(
             db, name=name, phone=phone, email=f"{phone}@test.com", password=PASSWORD, role=role
         )
+    else:
+        # 已有账号：同步姓名与角色凭据（演示库里的骑手账号改为配送岗位）
+        user.name = name
+        for cred in list(user.credentials):
+            if cred.role != role:
+                db.delete(cred)
+        db.flush()
+        if not any(c.role == role for c in user.credentials):
+            db.add(models.UserCredential(
+                user_id=user.id, role=role,
+                password_hash=auth_service._hash_password(PASSWORD),
+            ))
     if dorm_building:
         user.dorm_building = dorm_building
         user.dorm_room = dorm_room
@@ -133,10 +145,10 @@ def main() -> None:
             ensure_user(db, name, phone, "student", dorm, room)
             for name, phone, dorm, room in STUDENTS
         ]
-        riders = [ensure_user(db, name, phone, "rider") for name, phone in RIDERS]
+        riders = [ensure_user(db, name, phone, role) for name, phone, role in DELIVERY_STAFF]
 
         rows = [
-            # (状态, 学生索引, 订单里的楼栋写法, 骑手索引, 商家, 餐品, 是否绕过归一)
+            # (状态, 学生索引, 订单里的楼栋写法, 配送岗位索引, 商家, 餐品, 是否绕过归一)
             ("pending", 0, "致远居一栋", 0, "川味小馆", "麻辣香锅+米饭", True),
             ("pending", 1, "致远居2栋", 1, "兰州拉面", "牛肉拉面+煎蛋", False),
             ("picked", 2, "致远居 3 号楼", 0, "沙县小吃", "鸡腿饭+例汤", True),
@@ -243,7 +255,7 @@ def main() -> None:
                         "订单录入",
                         f"订单 {order.order_no}（学生 {order.customer_name}，{order.dorm_building} {order.dorm_room}）已录入，骑手：{rider_name or '未指派'}",
                     ),
-                    "rider": ("订单录入", f"你负责的订单 {order.order_no} 已成功录入，请及时取餐配送"),
+                    "driver": ("订单录入", f"你负责的订单 {order.order_no} 已成功录入，请及时取餐配送"),
                     "student": ("订单录入", f"你的订单 {order.order_no} 已由骑手 {rider_name or '平台'} 录入，将为你配送"),
                 },
                 include_rider=True,
@@ -260,7 +272,7 @@ def main() -> None:
                 event_type="order_progress",
                 variants={
                     "admin": ("配送进度更新", f"订单 {order.order_no}（学生 {order.customer_name}）当前状态：{label}"),
-                    "rider": ("配送进度更新", f"你负责的订单 {order.order_no} 已推进至：{label}"),
+                    "driver": ("配送进度更新", f"你负责的订单 {order.order_no} 已推进至：{label}"),
                     "student": ("配送进度更新", f"你的订单 {order.order_no} 当前状态：{label}"),
                 },
                 include_rider=True,
@@ -305,13 +317,13 @@ def main() -> None:
             detail = f"：{reason}" if reason else ""
             notification_service.notify(
                 db, order.id, title,
-                f"订单 {order.order_no} 节点照片审核{label}{detail}",
+                f"订单 {order.order_no} 节点照片{label}{detail}",
                 target_role="admin", event_type="photo_audit",
             )
             if order.rider_user_id:
                 notification_service.notify(
                     db, order.id, title,
-                    f"你负责的订单 {order.order_no} 节点照片审核{label}{detail}",
+                    f"你负责的订单 {order.order_no} 节点照片{label}{detail}",
                     target_user_id=order.rider_user_id, event_type="photo_audit",
                 )
             db.refresh(order)
@@ -363,9 +375,9 @@ def main() -> None:
         print(f"   照片 {db.query(models.PhotoRecord).count()} 张（正常图 + 黑图）")
         print(f"   异常 {db.query(models.Anomaly).count()} 条")
         print(f"   通知 {db.query(models.Notification).count()} 条")
-        print(f"   用户：骑手 {len(riders)} 名、学生 {len(students)} 名（密码统一 {PASSWORD}）")
+        print(f"   用户：配送岗位 {len(riders)} 名、学生 {len(students)} 名（密码统一 {PASSWORD}）")
         print("   学生账号：" + "、".join(f"{s.name}/{s.phone}" for s in students))
-        print("   骑手账号：" + "、".join(f"{r.name}/{r.phone}" for r in riders))
+        print("   配送岗位账号：" + "、".join(f"{r.name}/{r.phone}" for r in riders))
         print("   内置管理员：13800000000 / Admin123")
     finally:
         db.close()

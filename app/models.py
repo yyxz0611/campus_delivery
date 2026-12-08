@@ -100,6 +100,7 @@ class DeliveryNode(Base):
 
     courier_name: Mapped[str] = mapped_column(String(64), default="")
     vehicle_id: Mapped[str] = mapped_column(String(64), default="")
+    location_source: Mapped[str] = mapped_column(String(16), default="manual")  # 定位来源：browser / manual / ip / gnss
     note: Mapped[str] = mapped_column(Text, default="")
 
     order: Mapped["Order"] = relationship(back_populates="nodes")
@@ -152,6 +153,69 @@ class Anomaly(Base):
     compensation_amount: Mapped[float] = mapped_column(Float, default=0.0)
     resolution: Mapped[str] = mapped_column(Text, default="")
 
+    # ---- 工单化处置（状态机 + 定责 + SLA）----
+    case_no: Mapped[str] = mapped_column(String(32), default="", index=True)
+    priority: Mapped[str] = mapped_column(String(8), default="P2")       # P1 / P2 / P3
+    stage: Mapped[str] = mapped_column(String(16), default="intake")     # intake/verify/action/close/retro
+    assignee_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    sla_due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    attribution: Mapped[str] = mapped_column(String(24), default="")     # 定责
+    verify_conclusion: Mapped[str] = mapped_column(Text, default="")
+    close_summary: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+
+    # ---- 归档 ----
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    archive_note: Mapped[str] = mapped_column(Text, default="")
+    # 定位环节为「其他」时的自定义说明
+    located_custom: Mapped[str] = mapped_column(String(64), default="")
+
+
+class OrderPing(Base):
+    """订单位置心跳：配送侧自动定位每 5 秒上报一条，用于画运输车实际路径。
+
+    与 delivery_nodes 的区别：节点是业务事件（取餐/交接/送达），有业务语义；
+    ping 只是位置采样，量大、无业务含义，故单独存放。
+    """
+
+    __tablename__ = "order_pings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    latitude: Mapped[float] = mapped_column(Float, default=0.0)
+    longitude: Mapped[float] = mapped_column(Float, default=0.0)
+    accuracy: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="browser")  # browser / gnss / manual
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+
+class Feedback(Base):
+    """反馈报修：平台系统问题（bug / 数据错误 / 功能异常）。
+
+    与 Anomaly 分开：异常是「订单履约出了问题」，反馈是「系统本身出了问题」，
+    后者没有订单，且优先级判定、处置流程都不同。
+    """
+
+    __tablename__ = "feedbacks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    photos: Mapped[list] = mapped_column(JSON, default=list)   # [{file_path, audit_status}]
+
+    reporter_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    reporter_name: Mapped[str] = mapped_column(String(64), default="")
+    reporter_role: Mapped[str] = mapped_column(String(16), default="")
+
+    priority: Mapped[str] = mapped_column(String(8), default="P2")  # P1 紧急 / P2 一般 / P3 建议
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending/handling/resolved/closed
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    handler_name: Mapped[str] = mapped_column(String(64), default="")
+    handle_note: Mapped[str] = mapped_column(Text, default="")
+
 
 class VehicleTrip(Base):
     """运输车车次：批量化携带订单 + 最优路线。"""
@@ -181,6 +245,97 @@ class StaffShift(Base):
     courier_name: Mapped[str] = mapped_column(String(64))
     order_count: Mapped[int] = mapped_column(Integer, default=0)
     time_window: Mapped[str] = mapped_column(String(64), default="")
+
+
+class BuildingFloor(Base):
+    """楼栋楼层平面：楼栋 + 楼层 + 矢量骨架。
+
+    building 必须存归一后的楼栋名（如「致远居6栋」），与订单侧楼栋名同源。
+    verified=False 的楼层只用于展示，不得用于配送决策（人工数据进生产的闸门）。
+    """
+
+    __tablename__ = "building_floors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    building: Mapped[str] = mapped_column(String(64), index=True)  # 归一后楼栋名
+    floor: Mapped[int] = mapped_column(Integer, index=True)  # 1..N
+    skeleton: Mapped[list] = mapped_column(JSON, default=list)  # 楼道路径 / 楼梯 / 出口 / 大厅
+    functional_rooms: Mapped[list] = mapped_column(JSON, default=list)  # 功能房占用号（洗衣房等）
+    source: Mapped[str] = mapped_column(String(32), default="")  # photo / manual / survey
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    remark: Mapped[str] = mapped_column(Text, default="")
+
+    __table_args__ = (UniqueConstraint("building", "floor", name="uq_building_floor"),)
+
+
+class RoomSpot(Base):
+    """寝室在楼层平面上的位置：楼栋 + 层 + 寝室号 → 平面坐标与侧别。
+
+    坐标用归一化 0~1（换一张分辨率不同的平面图不用重新标注）；
+    seq 是同侧自上而下第几间（寻路用，与房间号连续性无关）。
+    """
+
+    __tablename__ = "room_spots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    building: Mapped[str] = mapped_column(String(64), index=True)
+    floor: Mapped[int] = mapped_column(Integer, index=True)
+    room_no: Mapped[str] = mapped_column(String(32), index=True)
+    corridor: Mapped[str] = mapped_column(String(16), default="")  # C1 / C2 / C3
+    side: Mapped[str] = mapped_column(String(8), default="")  # L / R
+    seq: Mapped[int] = mapped_column(Integer, default=0)  # 同侧自上而下第几间
+    x: Mapped[float] = mapped_column(Float, default=0.0)
+    y: Mapped[float] = mapped_column(Float, default=0.0)
+    w: Mapped[float] = mapped_column(Float, default=0.0)
+    h: Mapped[float] = mapped_column(Float, default=0.0)
+    nearest_stair: Mapped[str] = mapped_column(String(16), default="")  # 最近的日常使用楼梯
+    tags: Mapped[list] = mapped_column(JSON, default=list)  # ["洗衣房", "水房"]
+
+    __table_args__ = (UniqueConstraint("building", "floor", "room_no", name="uq_room_spot"),)
+
+
+class ChatThread(Base):
+    """管理员与骑手/学生的私聊会话（一对一）。"""
+
+    __tablename__ = "chat_threads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    initiator_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    receiver_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    last_message_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+
+class ChatMessage(Base):
+    """私聊消息。"""
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("chat_threads.id"), index=True)
+    sender_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    content: Mapped[str] = mapped_column(Text, default="")
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+
+class ChatContactHide(Base):
+    """私聊联系人隐藏记录。
+
+    删除联系人只是「隐藏」而不是拉黑：
+    若之后与该对象又产生新的订单往来（订单时间晚于 hidden_at），
+    list_contacts 会重新把它放回列表（自动添加）。
+    """
+
+    __tablename__ = "chat_contact_hides"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    peer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    hidden_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    __table_args__ = (UniqueConstraint("user_id", "peer_id", name="uq_chat_contact_hide"),)
 
 
 class NotificationSubscription(Base):

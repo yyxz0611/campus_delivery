@@ -123,8 +123,14 @@ class OrderStatusUpdate(BaseModel):
     courier_name: str = ""
     longitude: Optional[float] = None
     latitude: Optional[float] = None
+    location_source: str = "manual"  # 定位来源：browser / manual / ip / gnss
+    indoor_building: str = ""  # 室内定位：楼栋（楼道内 GPS 失效，改用空间坐标）
+    indoor_floor: str = ""
+    indoor_room: str = ""
     note: str = ""
     location_only: bool = False
+    photo_base64: str = ""   # 关键节点（校外交接 / 到寝交付）必传
+    photo_ext: str = "jpg"
 
 
 # ---- 轨迹 ----
@@ -174,6 +180,42 @@ class AnomalyCreate(BaseModel):
     description: str = ""
 
 
+# ---- 楼道空间数据 ----
+class BuildingFloorOut(BaseModel):
+    """楼层骨架：楼栋 + 楼层 + 矢量路径（楼道 / 楼梯 / 出口 / 大厅）。"""
+
+    id: int
+    building: str
+    floor: int
+    skeleton: list = []
+    functional_rooms: list = []
+    source: str = ""
+    verified: bool = False
+    remark: str = ""
+
+    model_config = {"from_attributes": True}
+
+
+class RoomSpotOut(BaseModel):
+    """寝室位置：楼栋 + 层 + 寝室号 → 归一化坐标 / 侧别 / 同侧序号 / 最近楼梯。"""
+
+    id: int
+    building: str
+    floor: int
+    room_no: str
+    corridor: str = ""
+    side: str = ""
+    seq: int = 0
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+    nearest_stair: str = ""
+    tags: list = []
+
+    model_config = {"from_attributes": True}
+
+
 class AnomalyHandle(BaseModel):
     action: str
     operator: str = ""
@@ -220,3 +262,54 @@ class SubscriptionOut(BaseModel):
     subscribed_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class PingCreate(BaseModel):
+    """位置心跳上报。"""
+
+    latitude: float
+    longitude: float
+    accuracy: float | None = None
+    source: str = "browser"
+
+
+class AnomalyAdvance(BaseModel):
+    """推进异常工单到下一阶段。"""
+
+    to_stage: str
+    verify_conclusion: str = ""
+    attribution: str = ""
+    close_summary: str = ""
+    assignee_user_id: int | None = None
+    evidence_note: str = ""
+
+
+class FeedbackCreate(BaseModel):
+    """提交反馈报修。"""
+
+    title: str
+    description: str = ""
+    photos: list[dict] = []
+
+
+class FeedbackHandle(BaseModel):
+    """处理反馈报修。"""
+
+    status: str = "resolved"
+    handle_note: str = ""
+
+
+class AnomalySettle(BaseModel):
+    """协商结算：补偿受损方、扣罚责任方。"""
+
+    amount: float
+    target_user_id: int | None = None
+    penalty_user_id: int | None = None
+    note: str = ""
+
+
+class AnomalyLocate(BaseModel):
+    """管理员手动指定问题环节。"""
+
+    node_type: str
+    custom: str = ""

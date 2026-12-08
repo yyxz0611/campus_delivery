@@ -46,8 +46,8 @@ def ctx():
         db.refresh(user)
         return user
 
-    rider = mk("闸骑手甲", f"139{suffix}0001", "rider")
-    rider_b = mk("闸骑手乙", f"139{suffix}0002", "rider")
+    rider = mk("闸配送员甲", f"139{suffix}0001", "driver")
+    rider_b = mk("闸配送员乙", f"139{suffix}0002", "driver")
     student = mk("闸学生甲", f"139{suffix}0003", "student", "致远居一栋", "512")
     student_b = mk("闸学生乙", f"139{suffix}0004", "student", "竹园2栋", "601")
 
@@ -138,7 +138,7 @@ def ctx():
     }
 
     data = {
-        "admin": admin, "rider": rider, "rider_b": rider_b,
+        "admin": admin, "driver": rider, "rider_b": rider_b,
         "student": student, "student_b": student_b,
         "own": own, "other": other, "calls": calls, "db": db,
     }
@@ -195,7 +195,7 @@ def test_admin_only_rejects_student(ctx, target):
 
 @pytest.mark.parametrize("target", ADMIN_ONLY_CASES)
 def test_admin_only_rejects_rider(ctx, target):
-    assert ctx["calls"][target](tok(ctx["rider"], "rider")) == 403
+    assert ctx["calls"][target](tok(ctx["driver"], "driver")) == 403
 
 
 @pytest.mark.parametrize("target", STUDENT_FORBIDDEN_CASES)
@@ -204,16 +204,16 @@ def test_student_cannot_touch_other_resources(ctx, target):
 
 
 def test_rider_cannot_patch_other_rider_order(ctx):
-    assert ctx["calls"]["order_patch"](tok(ctx["rider_b"], "rider")) == 403
+    assert ctx["calls"]["order_patch"](tok(ctx["rider_b"], "driver")) == 403
 
 
 def test_rider_cannot_add_node_to_other_order(ctx):
-    assert ctx["calls"]["track_nodes"](tok(ctx["rider_b"], "rider")) == 403
+    assert ctx["calls"]["track_nodes"](tok(ctx["rider_b"], "driver")) == 403
 
 
 def test_owner_rider_can_patch_and_add_node(ctx):
-    assert ctx["calls"]["order_patch"](tok(ctx["rider"], "rider")) == 200
-    assert ctx["calls"]["track_nodes"](tok(ctx["rider"], "rider")) == 200
+    assert ctx["calls"]["order_patch"](tok(ctx["driver"], "driver")) == 200
+    assert ctx["calls"]["track_nodes"](tok(ctx["driver"], "driver")) == 200
 
 
 def test_student_can_read_own_order_and_tracking(ctx):

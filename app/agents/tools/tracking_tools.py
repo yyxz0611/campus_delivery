@@ -14,7 +14,7 @@ from langchain_core.tools import tool
 from sqlalchemy import select
 
 from ... import models
-from ...constants import NODE_LABELS, ORDER_LABELS, ORDER_STATUS_FLOW, STATUS_TO_NODE
+from ...constants import DELIVERY_ROLES, NODE_LABELS, ORDER_LABELS, ORDER_STATUS_FLOW, STATUS_TO_NODE
 from ...services import order_service, tracking_service
 from ..context import get_auto_approve, get_current_user, get_db
 from .anomaly_tools import _can_access_order
@@ -33,7 +33,7 @@ def _get_order_with_access(order_no: str, write: bool = False):
         uid, role = current
         if role == "student":
             return None, "学生只能查看轨迹，无法操作配送节点。"
-        if role == "rider" and order.rider_user_id != uid:
+        if role in DELIVERY_ROLES and order.rider_user_id != uid:
             return None, "只能操作自己负责的订单。"
     return order, None
 

@@ -1,6 +1,9 @@
 """业务常量：节点类型、订单状态、异常状态等中英文映射。"""
 from __future__ import annotations
 
+# 配送侧角色（骑手 / 运输车驾驶员 / 楼下站点人员）——共享订单写权限与轨迹可见性
+DELIVERY_ROLES = ("driver", "station")
+
 NODE_TYPES = [
     "pickup",
     "external_handover",
@@ -37,6 +40,7 @@ ORDER_LABELS = {
 ANOMALY_TYPES = {
     "lost": "外卖丢失",
     "not_delivered": "未配送到寝",
+    "other": "其他（自定义）",
 }
 
 ANOMALY_STATUS = {

@@ -51,3 +51,31 @@ scripts/append_ppt_3_0.py
 scripts/update_docx_3_0.py
 scripts/check_assistant.py
 scripts/check_minimax_tools.py
+
+# ---- 2026-12-08 新增：本地过程产物与交付包（不入库）----
+
+# 比赛交付包与导出产物（PPT/PDF/docx/zip、体积大且随版本变动）
+output/
+_pb_build/
+*.zip
+
+# 前端本地服务副本（临时生成，不入库）
+_served.js
+
+# 三维模型页的历史备份（保留当前文件即可）
+frontend/space_twin.html.bak-*
+
+# 三维几何与参考图：源数据（json）入库，参考位图（png）不入库
+samples/**/*.png
+
+# 上传的现场照片与种子照片（含坏图样本）
+static/uploads/*
+!static/uploads/.gitkeep
+
+# 运行时生成的报表与日志
+*.log
+reports/
+
+# 比赛答辩材料（PPT/docx 体量大且随赛事版本变动，留在本地 output/）
+docs/*.pptx
+docs/*.docx

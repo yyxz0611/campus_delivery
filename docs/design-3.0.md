@@ -1,7 +1,7 @@
 # 校园外卖配送对接平台 3.0 — 技术设计文档
 
 
-> 版本：v3.0 | 日期：2026-10-26 | 形态：FastAPI + LangGraph 多 Agent + Vue3 单页
+> 版本：v4.0 | 日期：2026-12-08 | 形态：FastAPI + LangGraph 多 Agent + Vue3 单页 + Three.js 三维孪生
 > 前序文档：`docs/design.md`（v1.0，2.0 基线设计）——本文档为 3.0 的**完整重写版**，2.0 文档保留作历史版本对照
 
 ---
@@ -22,6 +22,15 @@
 | **3.6** | **订单来源统一手动录入**（OCR 自动录入下线，图片只用于轨迹留痕与质量审核）；**楼栋归一覆盖到调度坐标侧**——查坐标前先归一，未知楼栋回退致远居锚点（高德 POI 实测 103.884634, 30.785989）而非哈希偏移（旧偏移最远约 5.4 km，会把楼栋甩到校园外）；调度按归一楼栋分组，同一栋楼不再拆成多个车次 | 2026-11-30 增量，已包含在本文档 |
 | **3.7** | **多校门路线**：校门扩为一号门/北门/西门/西北门，调度按订单登记经纬度就近分配交接门（无坐标默认西门），车次按门分组；**渐进式路线**：每趟输出 `stops` 站点序列，前端只画到「当前待送楼栋」，该楼栋送达后自动延伸到下一栋；**通知中心**：全部标为已读补成功/失败反馈，未读计数改用后端全量数（此前只统计已加载的前 50 条） | 2026-11-30 增量，已包含在本文档 |
 | **3.8** | **调度地图改单图模式**：多趟车的路线不再叠在同一张图上（易混淆），改为地图上方一排**车次标签**，点击标签即切换查看该趟车的路线；标签显示车次号、交接门、运单量与当前待送楼栋，渐进式路线逻辑保持不变 | 2026-11-30 增量，已包含在本文档 |
+| **3.9** | **取证闭环落地（P0）**：`PHOTO_REQUIRED_NODES` 接线——校外交接 / 到寝交接缺证每个节点 +50 风险并定向通知管理员（持久化查重、不阻断流程）；OCR 寝室号「读到但不符」分级——不符 +70（到寝节点不符直接 100），疑似 OCR 误读（缺位/多位且编辑距离近）转人工不判错；提取号码时过滤订单号与手机号。**P1 定位来源可审计**：轨迹节点新增 `location_source`（browser/manual/ip/gnss），轨迹页显示来源徽标，HTTPS 部署方案见 `docs/部署_域名HTTPS与定位恢复.md` 与 `deploy/nginx-campus.conf`。**P2 楼道空间数据**：新增 `building_floors` / `room_spots` 两表与 `/api/spaces/*` 6 个接口（楼栋名统一归一后查库、`verified` 闸门决定能否用于配送决策），已录入致远居 6 栋 5 层 80 个寝室点位。**消息中心子栏板与私聊**：消息中心拆为「系统通知 / 私聊」，新增 `chat_threads` / `chat_messages` 两表与 `/api/chats/*` 5 个接口（管理员 ↔ 骑手/学生一对一）。**骑手岗位细分**：配送侧拆为骑手 / 运输车驾驶员 / 楼下站点人员，共享 `DELIVERY_ROLES` 权限。**室内定位**：楼道内改用「楼栋+楼层+寝室」三级定位，节点坐标取楼栋坐标并记录楼层寝室，前端提供室内图入口 | 2026-12-02 增量（其中三维投影视图前端由并行分工完成） |
+
+| **3.9 规划全案** | **定位与取证分层升级**：①实时定位改为「车端优先 + 手机兜底」双通道（车端 GNSS/北斗模块 → 高德 Web 服务 IP 定位 → 浏览器 geolocation → 手动选点）；②骑手角色细分为**运输车驾驶员**（`driver`）与**楼下站点工作人员**（`station`），运输车由车端模块上报位置与轨迹，楼下站点改用「楼栋 + 楼层 + 寝室」三级定位；③**楼道平面图**上线（致远居消防疏散通道图），支持按楼栋/楼层/寝室定位并在轨迹页叠加；④**寝室号核对纳入风险指标**：`external_handover` 与 `dorm_delivery` 两节点强制取证，OCR 识别的寝室号与订单不一致时直接计高风险；⑤`PHOTO_REQUIRED_NODES` 从「仅定义」接线为「缺证不断单、但自动升级风险 + 管理员介入」；⑥**楼道空间数据与三维投影视图**（3.9B，另见 `docs/设计_3.9B_楼道空间数据与三维投影视图.md`）：新增 `building_floors` / `room_spots` 两表承载楼栋-楼层-寝室三级空间数据，以实地勘测的致远居 6 栋疏散图矢量化得到楼层骨架，末端定位由 GPS 改为「楼栋+楼层+寝室」，并提供可旋转放大的楼层投影视图；⑦OCR 识别的寝室号与订单不一致时按独立高权重计入风险（+70，高于黑图 60），理由是「补拍能解决的不该高风险，补拍解决不了的必须高风险」 | 2026-12-02 规划（其中 P0/P1 定位来源/P2 数据层与接口已落地，三维视图前端由并行分工完成） |
+
+| **3.10** | **订单管理交互重构**：删除「批量导入演示订单」入口；搜索改为模糊匹配 + 下拉直选（可输入部分字符选中，不必输全串）；删除订单行内重复的「室内图」按钮，改为工具栏单一入口（管理员可切换楼栋，站点自动用自己负责楼栋）；**室内定位下线**（楼道内 GPS 无意义，改用「室内图 + 照片验收」）；浏览器定位启用并每 5 秒自动刷新；轨迹页复用调度地图（订单相关用户可看运输车位置与路径，到楼下站点后位置冻结）；**站点人员可见范围**按负责楼栋隔离，运输车配送员只看到自己车次的订单 | 2026-12-06 增量，已包含在本文档 |
+| **3.11** | **致远居 6 栋三维数字孪生**：`frontend/space_twin.html` 单文件（Three.js r147，本地 UMD + CDN 降级），按实地勘测的疏散图矢量化建模——E 字型三条楼道、每层 81 间寝室、阳台统一在第 7–8 格、楼梯占 1 格；**批量高亮**待送寝室（站点一次送一筐，按楼栋点亮全部待送间，楼层按钮显示该层待送数，侧栏汇总卡显示总数与分布）；每 5 秒轮询待送清单，订单推进到寝后高亮自动消失 | 2026-12-05 ~ 12-06 增量，已包含在本文档 |
+| **3.12** | **异常处置闭环重构**：异常从「一排按钮」升级为**五阶段工单状态机**（受理 → 核查 → 处置 → 结案 → 复盘），每阶段有硬性准入门槛；**定责六类**（商家 / 配送人员 / 楼下站点 / 学生 / 不可抗力 / **平台系统问题**）；SLA 分级（P1 2h / P2 4h / P3 24h）与超时预警；证据链（`evidence` JSON）累积；**协商结算**替代固定补偿（金额自选、补偿对象与责任对象分别指定、一罚一补、幂等防重复赔付、系统通知 + 私聊双通道）；**反馈报修**独立表与页签（平台系统问题走独立流程，不占订单异常）；**归档库**（完结卷宗按定责/类型分类归档，可搜索预览与取回） | 2026-12-07 ~ 12-08 增量，已包含在本文档 |
+| **3.13** | **外卖平台对接契约（设计层）**：`/api/integration/contract` 输出字段映射、事件定义、签名方式与前置条件；`/api/integration/{platform}/push` 提供 mock 实现（HMAC-SHA256 签名校验 + `order_id` 幂等 + 楼栋名归一）。真实对接需平台开放平台资质与商户授权，拿到资质后替换数据源即可，契约不变 | 2026-12-06 增量（设计层），已包含在本文档 |
+| **4.0** | **关键节点照片强制 + 全站输入控件统一**：校外交接 / 到寝交付**不传照片无法推进**（`PHOTO_REQUIRED_NODES` 从「仅定义」真正接线为「阻断式准入」）；到寝交付的照片提示「寝室号与外卖同框」；异常**定位环节改为管理员手动选择**（下拉 + 「其他」自定义，系统不再自动推断——自动推断会把已送达订单判成「配送完成」）；全站输入框/下拉/文本域统一视觉规范（圆角、聚焦光环、自绘箭头与搜索图标） | 2026-12-08 增量，本文档描述的版本 |
 
 ### 0.2 本文档的写作约束
 
@@ -33,11 +42,15 @@
 
 | 项 | 数值 | 统计方式 |
 |---|---|---|
-| 后端 Python 文件 | 58 个 | `app/` 下全部 `.py` |
-| 后端代码行数 | 6221 行 | 同上 |
-| 测试文件 / 代码行 | 15 个 / 1942 行 | `tests/` |
-| 自动化测试用例 | **225 项**（实测 210 项通过，15 项因沙箱禁 socket 未启动） | `pytest -q` |
-| 前端资源 | `index.html` 37KB / `app.js` 35KB / `style.css` 19KB / `vue.global.prod.js` 143KB | `frontend/` |
+| 后端 Python 文件 | 79 个 | `app/` 下全部 `.py`（含 `agents/` 15 个） |
+| 后端代码行数 | 12560 行 | 同上 |
+| 服务模块 | 22 个业务服务 | `app/services/`（不含 `__init__.py`） |
+| 路由模块 | 15 个 | `app/routers/`（不含 `__init__.py`） |
+| 业务接口 | **79 个** | `tools/project_baseline.json` 的 `routes` 口径（不含 `main.py` 内联 9 条） |
+| 数据表 | **19 张** | `tools/project_baseline.json` 的 `tables` 口径 |
+| 测试文件 / 用例 | 19 个 / **246 项收集**（实测 231 项通过，15 项因沙箱禁 socket 未启动） | `pytest --collect-only -q` / `pytest -q` |
+| 前端资源 | `index.html` 79KB / `app.js` 88KB / `style.css` 67KB / `space_twin.html` 158KB / `vue.global.prod.js` 143KB / `three.min.js` 594KB | `frontend/` |
+| 前端代码量 | `index.html` 1514 行 / `app.js` 2300 行（170 方法 + 65 数据字段 + 17 计算属性）/ `style.css` 3959 行 | 实测 |
 
 测试用例分布：
 
@@ -54,7 +67,7 @@
 | `tests/test_assistant_sessions.py` | 13 | 会话按角色隔离、通知工具权限矩阵 | 全部通过 |
 | `tests/test_api.py` | 16 | 订单全链路、节点照片上传鉴权与三态审核、图片风险预警与查重、未读数、异常闭环、调度 | 全部通过（本地实测 150 项通过，15 项受环境限制） |
 
-> **测试运行环境说明**：225 项中，除 `test_api.py` 的 16 项外共 209 项直接调用函数与 LangGraph 图，可在任意环境运行，本次实测全绿。
+> **测试运行环境说明**：246 项中，除 `test_api.py` 的 16 项外共 230 项直接调用函数与 LangGraph 图，可在任意环境运行，本次实测全绿。
 > `test_api.py` 的 16 项依赖 `starlette.TestClient`，其内部需启动 anyio event loop（涉及本地 socket），在**禁用本地 socket 的受限运行环境**下会被系统拦截并报 `OSError: [WinError 10051]`，属环境限制而非代码缺陷；在允许本地 socket 的正常开发环境下该 16 项通过。
 
 ---
@@ -67,13 +80,15 @@
 ┌──────────────────────────────────────────────────────────────┐
 │                      前端（浏览器）                            │
 │   Vue3 CDN 免构建单页（无 node/npm 构建链）                    │
-│   13 个 Tab 定义（10 个功能页 + 3 个角色视图），按登录角色过滤   │
+│   10 个功能页，按登录角色过滤（admin 10 / driver 7 /            │
+│   station 7 / student 6）                                      │
 │   概览/人员管理/订单管理/配送轨迹/照片审核/异常应急/            │
-│   统筹调度/通知中心/AI 助手/个人中心 + 管理员/骑手/学生视图      │
+│   统筹调度/通知中心/AI 助手/个人中心                              │
+│   ＋ 独立页 space_twin.html（Three.js 三维数字孪生）             │
 └───────────────────────────┬──────────────────────────────────┘
                             │ HTTP / JSON
 ┌───────────────────────────▼──────────────────────────────────┐
-│                  后端应用层（FastAPI，11 个路由模块）           │
+│                  后端应用层（FastAPI，15 个路由模块）           │
 │  ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌───────────┐  │
 │  │ 业务路由   │ │  AI 助手   │ │  安全层    │ │  数据层   │  │
 │  │ orders     │ │ /api/      │ │ HMAC token │ │ SQLAlchemy│  │
@@ -85,7 +100,11 @@
 │  │ admin      │  │  ★ 智能体层（LangGraph，3.0 新增）      │   │
 │  │ balance    │  │  supervisor ─► anomaly_agent ─► finalize│  │
 │  │ auth       │  │   (Router)     ops_agent ─────►          │  │
-│  │ ops ★新增  │  │   (ReAct，共 5 个业务工具)                │  │
+│  │ ops ★新增  │  │   (ReAct，共 13 个业务工具)               │  │
+│  │ spaces     │  │                                        │  │
+│  │ chats      │  │                                        │  │
+│  │ feedback   │  │                                        │  │
+│  │ integration│  │                                        │  │
 │  └────────────┘  │   └── contextvars 注入 db session/登录身份│  │
 │                   └──────┬──────────────────────────────────┘   │
 └──────────────────────────┼───────────────────────────────────────┘
@@ -95,7 +114,7 @@
 ┌─────▼────────┐  ┌────────▼─────────┐  ┌───────▼───────┐ ┌─────▼─────┐
 │ 华为云 RDS   │  │ 华为云 DCS Redis │  │  MiniMax API  │ │ 高德 Web   │
 │ MySQL        │  │ 通知流 + 热点缓存 │  │ (OpenAI 兼容)  │ │ 服务 API   │
-│ 12 张业务表  │  │ ↓ 降级进程内实现  │  │ minimax-m3    │ │ 步行路径   │
+│ 19 张业务表  │  │ ↓ 降级进程内实现  │  │ minimax-m3    │ │ 步行路径   │
 └──────────────┘  └──────────────────┘  └───────────────┘ └───────────┘
       │
 ┌─────▼──────────────────────────────────────────────────────────┐
@@ -108,10 +127,10 @@
 | 华为云产品 | 用途 | 在 3.0 架构中的位置 |
 |---|---|---|
 | CodeArts 代码智能体 | 全程开发（需求→编码→自检→部署） | 开发阶段 |
-| RDS MySQL | 12 张业务表持久化 | 数据层 |
+| RDS MySQL | 19 张业务表持久化 | 数据层 |
 | DCS Redis | 通知流 + 热点缓存（未配置降级进程内） | 缓存层 |
 | OCR 通用文字识别 | 照片中外卖单号 + 寝室号校验（可选启用） | 服务层（AI） |
-| ECS | 应用部署（`117.78.5.155:8000`） | 计算层 |
+| ECS | 应用部署（`<ECS公网IP>:8000`） | 计算层 |
 | SWR | 容器镜像托管 | 构建层 |
 | VPC + 子网 + 安全组 | 网络隔离 | 网络层 |
 
@@ -133,7 +152,7 @@
 
 ## 2. 模块设计
 
-### 2.1 路由模块（`app/routers/`，11 个）
+### 2.1 路由模块（`app/routers/`，15 个）
 
 | 模块 | 路由前缀 | 职责 | 3.0 变化 |
 |---|---|---|---|
@@ -148,6 +167,10 @@
 | `balance` | `/api/balance` | 虚拟余额流水查询 / 充值 | — |
 | **`assistant`** | **`/api/assistant`** | **自然语言聊天入口，内部走 LangGraph Supervisor** | **3.0 新增** |
 | **`ops`** | **`/api/ops`** | **运营统计入口：`/ask` 自然语言取数、`/raw` 只读 SQL 调试（均仅管理员）** | **3.0 新增**
+| **`spaces`** | **`/api/spaces`** | **楼道空间数据：楼栋 / 楼层骨架 / 寝室点位查询；`verified` 闸门决定能否用于配送决策** | **3.9 新增** |
+| **`chats`** | **`/api/chats`** | **私聊：管理员 ↔ 配送人员 / 学生一对一会话；联系人按订单关联筛选，可移除（隐藏而非拉黑，有新往来会自动恢复）** | **3.9 新增** |
+| **`feedback`** | **`/api/feedback`** | **反馈报修：平台系统问题（bug / 数据错误）独立流程，提交即通知管理员并按 P1 优先处理** | **3.12 新增** |
+| **`integration`** | **`/api/integration`** | **外卖平台对接契约与 mock 推送（真实对接需平台资质，契约见 3.13）** | **3.13 新增** |
 
 `/api/assistant` 对外只有 1 个接口：
 
@@ -166,7 +189,7 @@
 | POST | `/api/ops/ask` | `{question: str}` | 自然语言取数，返回 `{sql, columns, column_labels, rows, row_count, summary, overview, intent, elapsed_ms}`；范围外问题返回 400 并给出可问方向 |
 | POST | `/api/ops/raw` | `{sql: str}` | 直接执行 SQL，经只读闸门校验；违规返回 400 |
 
-### 2.2 服务模块（`app/services/`，19 个）
+### 2.2 服务模块（`app/services/`，22 个）
 
 | 模块 | 职责 | 关键依赖 |
 |---|---|---|
@@ -188,8 +211,12 @@
 | `ops_semantic` | 语义层：表/字段中文名、枚举全集、指标口径、结果列名映射、结论文案生成 | 无（纯数据定义） |
 | `ops_query_service` | 自然语言意图匹配 → 取 SQL → 过闸门 → 只读执行 → 结果整形（含 summary/overview） | `ops_sql_guard`, `ops_semantic` |
 | `ops_sql_guard` | 只读闸门：语句类型、关键字、注释、表白名单、强制 LIMIT | 无 |
+| `anomaly_case_service` | 异常工单：自动定级、SLA 计算、五阶段推进与准入门槛判定、定责分类与判据、归档与归档库分类统计 | `models` |
+| `chat_service` | 私聊会话与消息、联系人列表（按订单关联）、联系人隐藏 | `building_service` |
+| `photo_service` | 节点照片落盘 → 图像审核 → 入库 → 通知 → 风险复核（供「推进状态时必须带照片」与独立上传共用） | `image_audit`, `risk_monitor_service` |
+| `order_access` | 订单归属校验：管理员全通 / 配送人员按本人订单或车次 / 学生按楼栋归一 + 寝室 + 姓名 | `building_service` |
 
-### 2.3 智能体层（`app/agents/`，3.0 新增，15 个 Python 文件）
+### 2.3 智能体层（`app/agents/`，3.0 新增，17 个 Python 文件）
 
 其中 12 个为实现文件，3 个为包初始化文件（`__init__.py`）。
 
@@ -198,7 +225,7 @@
 | `graph.py` | LangGraph 图定义：supervisor → anomaly_agent / ops_agent → supervisor → finalize | 三级降级路由；懒加载单例；防来回打转 |
 | `agents/anomaly_agent.py` | 异常应急子 Agent（ReAct 循环） | 基于 `create_react_agent`；外层包异常兜底 |
 | `agents/ops_agent.py` | 运营分析子 Agent（ReAct 循环） | 调 `ask_ops_metrics` 取结构化表格；LLM 不可用时降级为直接调服务层，保证一定有结果 |
-| `tools/anomaly_tools.py` | 3 个工具：`query_order_log` / `report_anomaly` / `list_my_anomalies` | 工具内部复用 2.0 service 与权限模型 |
+| `tools/anomaly_tools.py` | **5 个**工具：`query_order_log` / `report_anomaly` / `list_my_anomalies` / `get_anomaly_case` / `advance_anomaly_case` | 工具内部复用 service 与权限模型；后两个对应五阶段工单，门槛不满足时如实返回原因 |
 | `tools/notification_tools.py` | 1 个工具：`send_notification` | 权限矩阵由代码强制，非由 prompt 约束 |
 | `tools/risk_tools.py` | 2 个工具：`list_high_risk_orders` / `scan_risk_and_alert` | 仅管理员可用；预警由确定性规则触发并持久化查重，不由 LLM 决定 |
 | `tools/tracking_tools.py` | 4 个工具：`get_order_tracking` / `advance_order_status` / `add_tracking_note` / `get_node_photos` | 推进/补录仅骑手本人订单或管理员；推进受自动审批开关控制 |
@@ -252,18 +279,23 @@ START → supervisor ─┬─(next=anomaly_agent)→ anomaly_agent → supervis
 
 | 文件 | 说明 |
 |---|---|
-| `index.html` | Vue3 模板 + 13 个 Tab 定义 |
-| `app.js` | 应用逻辑：`visibleTabs` 按角色过滤 Tab；学生视图的「订单管理」自动改名为「我的订单」 |
-| `style.css` | 样式 |
+| `index.html` | Vue3 模板 + 10 个功能页定义 |
+| `app.js` | 应用逻辑：`visibleTabs` 按角色过滤；学生视图的「订单管理」自动改名为「我的订单」 |
+| `style.css` | 样式 + 全站输入控件统一视觉规范 |
 | `vue.global.prod.js` | 本地托管的 Vue3 生产包（无外网 CDN 依赖） |
+| `echarts.min.js` | 本地托管的 ECharts（运营图表） |
+| `three.min.js` | 本地托管的 Three.js r147（三维孪生用） |
+| `space_twin.html` | **致远居 6 栋三维数字孪生单文件页**（Three.js 场景 + 楼层骨架 + 寝室高亮 + 待送轮询） |
 
-Tab 集合共 13 项：10 个功能页 `概览 / 人员管理 / 订单管理 / 配送轨迹 / 照片审核 / 异常应急 / 统筹调度 / 通知中心 / AI 助手 / 个人中心`，加 3 个角色视图入口 `管理员 / 骑手 / 学生`。`visibleTabs` 按当前登录角色过滤可见集合；学生视图下「订单管理」自动改名为「我的订单」。
+功能页共 10 个：`概览 / 人员管理 / 订单管理 / 配送轨迹 / 照片审核 / 异常应急 / 统筹调度 / 通知中心 / AI 助手 / 个人中心`。`visibleTabs` 按当前登录角色过滤可见集合（admin 10 / driver 7 / station 7 / student 6）；学生视图下「订单管理」自动改名为「我的订单」。另有独立页 `space_twin.html`（三维数字孪生），经 `/space-twin` 路由提供，不属于主 SPA 的页面体系。
+
+**异常页三页签结构**（3.12 起）：`异常工单`（工作台，只显示未归档的在办工单）/ `反馈报修`（平台系统问题独立流程）/ `归档库`（已完结卷宗，按定责或异常类型分类，可搜索预览与取回）。
 
 ---
 
 ## 3. 数据库设计
 
-### 3.1 ER 关系（3.0 未变更）
+### 3.1 ER 关系
 
 ```
 users ──┬── user_credentials（1:N，角色凭据，唯一 user_id+role）
@@ -284,7 +316,7 @@ vehicle_trips（独立，order_ids JSON 关联订单）
 staff_shifts（独立，按楼栋分配人力）
 ```
 
-### 3.2 表结构明细（12 张）
+### 3.2 表结构明细（19 张）
 
 #### users — 平台自然人
 | 字段 | 类型 | 说明 |
@@ -349,14 +381,25 @@ staff_shifts（独立，按楼栋分配人力）
 |---|---|---|
 | id | INT PK | |
 | order_id | INT FK→orders.id INDEX | |
-| anomaly_type | VARCHAR(32) | `lost` 外卖丢失 / `not_delivered` 未配送到寝 |
+| anomaly_type | VARCHAR(32) | `lost` 外卖丢失 / `not_delivered` 未配送到寝 / `other` 其他（自定义说明） |
 | reported_at | DATETIME | 上报时间 |
 | reported_by / reported_by_user_id / reported_role | | 上报人（3.0 新增 `reported_role` 用于 Agent 路径） |
 | status | VARCHAR(32) | `pending → investigating → located → compensated → resolved` |
-| located_node_type | VARCHAR(32) NULL | 自动定位到的异常环节 |
+| located_node_type | VARCHAR(32) NULL | 问题环节（4.0 起由管理员手动指定，不再自动推断） |
+| located_custom | VARCHAR(64) | 选「其他」时管理员填写的具体环节 |
 | handle_log | JSON | 处理留痕（动作/操作人/描述/时间戳） |
-| compensation_granted / compensation_amount | BOOL / FLOAT | 是否补偿 / 金额 |
-| resolution | TEXT | 闭环结论 |
+| compensation_granted / compensation_amount | BOOL / FLOAT | 是否已结算 / 金额 |
+| resolution | TEXT | 结算结论（一罚一补的摘要） |
+| **case_no** | VARCHAR(32) INDEX | 工单号 `AN-YYYYMMDD-XXXX`（3.12） |
+| **priority** | VARCHAR(8) | `P1` 2h / `P2` 4h / `P3` 24h 的 SLA 分级（3.12） |
+| **stage** | VARCHAR(16) | 五阶段工单状态：`intake → verify → action → close → retro`（3.12） |
+| **assignee_user_id** | INT NULL INDEX | 工单负责人（3.12） |
+| **sla_due_at** | DATETIME NULL | SLA 截止时间，超时标红（3.12） |
+| **attribution** | VARCHAR(24) | 定责：merchant / rider / station / student / force_majeure / **platform**（3.12） |
+| **verify_conclusion** | TEXT | 核查结论（推进到「处置」的前置条件，3.12） |
+| **close_summary** | TEXT | 结案报告（推进到「复盘」的前置条件，3.12） |
+| **evidence** | JSON | 证据链：定位 / 阶段推进 / 结算 / 归档的累积记录（3.12） |
+| **archived_at / archive_note** | DATETIME NULL / TEXT | 归档时间与说明，归档后不在工作台显示（3.12） |
 
 #### vehicle_trips — 运输车次
 | 字段 | 类型 | 说明 |
@@ -413,10 +456,76 @@ staff_shifts（独立，按楼栋分配人力）
 | id | INT PK | |
 | user_id | INT FK→users.id INDEX | |
 | order_id | INT FK→orders.id NULL INDEX | |
-| type | VARCHAR(16) | recharge / compensation / refund / consume |
+| type | VARCHAR(16) | recharge / compensation / **penalty**（责任扣款）/ refund / consume |
 | amount | FLOAT | 正数=入账，负数=扣减 |
 | balance_after | FLOAT | 变动后余额 |
 | description / created_at | TEXT / DATETIME INDEX | |
+
+#### order_pings — 位置心跳（3.10）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| order_id | INT FK→orders.id INDEX | 与业务节点分离，纯位置采样 |
+| user_id | INT FK→users.id INDEX | 上报者 |
+| latitude / longitude / accuracy | FLOAT | 坐标与精度 |
+| source | VARCHAR(16) | browser / manual / ip |
+| created_at | DATETIME INDEX | 每 5 秒一次 |
+
+#### feedbacks — 反馈报修（3.12）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| title / description | VARCHAR(120) / TEXT | 平台系统问题（bug / 数据错误 / 功能异常） |
+| photos | JSON | 截图列表 |
+| reporter_user_id / reporter_name / reporter_role | | 报修人 |
+| priority | VARCHAR(8) | 系统问题一律 P1 |
+| status | VARCHAR(16) INDEX | pending / handling / resolved / closed |
+| created_at / handled_at | DATETIME | |
+| handler_name / handle_note | VARCHAR / TEXT | 处理人与处理说明 |
+
+#### chat_threads — 私聊会话（3.9）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| initiator_user_id / receiver_user_id | INT FK→users.id INDEX | 一对一 |
+| order_id | INT FK→orders.id NULL | 关联订单，用于相关性判定 |
+| created_at / last_message_at | DATETIME | 联系人排序依据 |
+
+#### chat_messages — 私聊消息（3.9）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| thread_id | INT FK→chat_threads.id INDEX | |
+| sender_user_id | INT FK→users.id INDEX | |
+| content | TEXT | |
+| read_at / created_at | DATETIME | |
+
+#### chat_contact_hides — 联系人隐藏（3.9）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| user_id / peer_id | INT FK→users.id | |
+| hidden_at | DATETIME | |
+| **UNIQUE(user_id, peer_id)** | | 移除联系人 = 隐藏而非拉黑；有新订单往来会自动恢复 |
+
+#### building_floors — 楼栋楼层骨架（3.9）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| building / floor | VARCHAR / INT | |
+| skeleton | JSON | 矢量化楼层骨架（疏散图数字化） |
+| functional_rooms | JSON | 功能房（洗衣房 / 自习室等） |
+| source / verified / remark | | 来源、`verified` 闸门决定能否用于配送决策 |
+
+#### room_spots — 寝室点位（3.9）
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | INT PK | |
+| building / floor / room_no | | 三级空间定位 |
+| corridor / side / seq | | 楼道 / 左右侧 / 序号 |
+| x / y / w / h | FLOAT | 归一化 0~1 坐标 |
+| nearest_stair / tags | | 最近楼梯 / 标签 |
+| **UNIQUE(building, floor, room_no)** | | |
 
 ### 3.3 3.0 与数据层的关系（重要）
 
@@ -594,6 +703,87 @@ anomaly_agent（ReAct 循环，create_react_agent）
 
 填写 `order_no` 时额外校验订单访问权，无权则**不发送**并如实返回。
 
+### 4.7 异常工单五阶段状态机（3.12）
+
+```
+受理 intake ──→ 核查 verify ──→ 处置 action ──→ 结案 close ──→ 复盘 retro ──→ 归档
+   （无门槛）      需已定位环节      需核查结论      需定责        需结案报告
+                  + 核查结论        + 需补偿时先结算
+```
+
+**阶段职责（严格分工，不重叠）**：
+
+| 阶段 | 管理员要做的事 | 提供的输入控件 |
+|---|---|---|
+| 受理 | 无（直接推进） | 无 |
+| 核查 | 看轨迹 → 选问题环节 → 联系相关人核实 → 写核查结论 | 轨迹/联系按钮组、问题环节下拉（含「其他」自定义）、核查结论 |
+| 处置 | 定责 → 协商结算 | 定责下拉、协商结算按钮 |
+| 结案 | 写结案报告 | 结案报告输入框 |
+| 复盘 | 归档（可取回） | 归档按钮 |
+
+**定位环节由管理员手动指定**：早期版本由系统按「轨迹最后一个节点的下一环节」自动推断，实测会把已送达订单判成「配送完成」，无参考价值。现改为下拉选择（含「其他」可自填），**系统不替管理员判断责任**。
+
+**准入门槛**（后端 `gate_check` 强制，前端实时提示缺什么）：
+
+| 推进到 | 门槛 |
+|---|---|
+| 核查 | 无（定位在核查阶段完成） |
+| 处置 | 已定位问题环节 + 核查结论非空 |
+| 结案 | 已选定责；定责为商家/配送/站点/平台时须先完成补偿 |
+| 复盘 | 结案报告非空 |
+
+> **设计约束（踩坑总结）**：门禁要求的字段，其输入控件**必须与门禁处于同一步**（推进到 X 需要的字段，必须在 X 的**前一个阶段**可填）。否则必然死锁。该约束已固化为 `lab_report/check_deadlock2.py` 自动检查。
+
+### 4.8 协商结算（3.12）
+
+```
+管理员选择补偿对象 + 责任对象 + 金额
+        ↓
+幂等校验（已结算则拒绝，防连点重复赔付）
+        ↓
+balance_transactions  一罚一补：
+   补偿对象  +amount（type=compensation）
+   责任对象  -amount（type=penalty）
+        ↓
+三方通知：上报人 / 补偿对象 / 责任对象
+   系统通知（notifications）+ 私聊（chat_messages）双通道
+        ↓
+写入 anomalies.evidence（kind=settlement）与 handle_log
+```
+
+### 4.9 关键节点照片强制准入（4.0）
+
+```
+PATCH /api/orders/{id}/status
+        ↓
+目标状态 → 节点类型（STATUS_TO_NODE）
+        ↓
+节点 ∈ PHOTO_REQUIRED_NODES {external_handover, dorm_delivery}
+        ↓
+未带 photo_base64 → 400「「校外交接」必须上传现场照片才能推进」
+        ↓
+带照片 → 推进状态 → 照片挂到刚生成的节点 → 走 photo_service（审核/通知/风险复核）
+```
+
+**到寝交付的照片提示**：界面标注「此照片需寝室号与外卖同框，用于核对是否送达正确寝室」，与 OCR 寝室号校验形成闭环。
+
+### 4.10 三维孪生待送高亮（3.11）
+
+```
+站点人员在室内图查看本栋三维模型
+        ↓
+GET /api/orders/pending-rooms?building=致远居6栋
+   （站点人员限定为自己负责的楼栋）
+        ↓
+applyMultiHighlight(rooms)  逐间换高亮材质 + 线框笼
+        ↓
+楼层按钮显示该层待送数（角标）、侧栏汇总卡显示总数与分布
+        ↓
+每 5 秒轮询（pendingRoomsKey 比对，无变化不重建，避免闪烁）
+        ↓
+订单推进到寝 → 对应高亮自动消失
+```
+
 ### 4.7 保留的 2.0 核心流程
 
 3.0 未改动以下流程的算法与实现，仅在自然语言入口下被 Agent 调用：
@@ -673,7 +863,7 @@ OCR / 图像标签未配置或调用异常 → 降级为 unverified，不视为�
 | 云数据库 | 华为云 RDS MySQL（pymysql / psycopg2 二选一） | 托管、内网访问 |
 | 云 AI | 华为云 OCR | 通用文字识别校验单号/寝室号 |
 | 容器化 | Docker（python:3.13-slim）+ systemd | 镜像可移植 + 守护进程 |
-| 测试 | pytest | 225 项用例 |
+| 测试 | pytest | 246 项用例 |
 
 **为什么用 LangGraph 而不是裸 LangChain AgentExecutor**：需要「主调度 → 子 Agent → 回主调度 → 收尾」的可控多跳结构、每轮重置路由状态、以及按 `thread_id` 隔离的多轮记忆，这三点用状态图实现比 AgentExecutor 直接。
 
@@ -719,13 +909,13 @@ OCR / 图像标签未配置或调用异常 → 降级为 unverified，不视为�
 ## 7. 部署架构
 
 ```
-华为云 ECS（117.78.5.155）
+华为云 ECS（<ECS公网IP>）
   ├── /opt/campus_delivery/          项目代码
   ├── /root/venv/                    Python 3.11.6 虚拟环境
   ├── systemd campus-delivery.service 守护进程
   └── :8000                          对外提供 API + 前端静态资源
 
-华为云 RDS MySQL（内网）      → campus_delivery 库（12 张表）
+华为云 RDS MySQL（内网）      → campus_delivery 库（19 张表）
 华为云 DCS Redis（内网）      → 通知流 + 热点缓存
 外部 MiniMax API（OpenAI 兼容）→ LLM 推理（出网访问）
 ```
@@ -778,14 +968,17 @@ curl -s http://127.0.0.1:8000/api/meta
 
 | 指标 | 数值 | 口径 |
 |---|---|---|
-| 后端规模 | 58 个 Python 文件 / 6221 行 | `app/` |
-| 自动化测试 | **225 项**；实测 210 项通过，15 项因沙箱禁本地 socket 未启动（环境限制） | `pytest -q` |
-| 路由模块 | 11 个 | `app/routers/` |
-| 业务接口 | 48 个（另加 `/api/meta`、`/health`） | 见附录 A |
-| 服务模块 | 19 个 | `app/services/` |
-| 数据表 | 12 张 | SQLAlchemy ORM |
-| 前端 Tab | 13 个定义，按角色过滤可见 | `frontend/index.html` |
-| Agent 工具 | 11 个 | 3 异常类 + 1 通知类 + 1 运营类 + 2 风险监管类 + 4 轨迹操作类 |
+| 后端规模 | 79 个 Python 文件 / 12560 行 | `app/`（含 `agents/` 15 个） |
+| 自动化测试 | **246 项收集**；实测 231 项通过，15 项因沙箱禁本地 socket 未启动（环境限制） | `pytest --collect-only -q` / `pytest -q` |
+| 路由模块 | 15 个 | `app/routers/` |
+| 业务接口 | **79 个**（另加 `main.py` 内联 9 条：含 `/health`、`/space-twin` 与静态文件） | 见附录 A / `tools/project_baseline.json` |
+| 服务模块 | 22 个业务服务 | `app/services/` |
+| 数据表 | **19 张** | SQLAlchemy ORM / `tools/project_baseline.json` |
+| 前端页面 | 10 个功能页，按角色过滤可见（admin 10 / driver 7 / station 7 / student 6） | `frontend/index.html` |
+| 前端代码量 | `index.html` 1514 行 / `app.js` 2300 行 / `style.css` 3959 行 | 实测 |
+| Agent 工具 | **13 个** | 5 异常类 + 1 通知类 + 1 运营类 + 2 风险监管类 + 4 轨迹操作类 |
+| 异常工单状态机 | 5 阶段 / 6 类定责 / 3 级 SLA | `anomaly_case_service.py` |
+| 三维孪生 | 致远居 6 栋 81 间寝室，Three.js r147 单文件 | `frontend/space_twin.html` |
 | 运营可答指标 | 5 类 | `ops_query_service.QUESTION_PATTERNS` |
 | 路由降级层数 | 3 级（function calling → JSON 文本 → 关键词） | `app/agents/graph.py` |
 | 会话隔离维度 | 2 维（user_id × role） | `resolve_thread_id` |
@@ -809,6 +1002,10 @@ curl -s http://127.0.0.1:8000/api/meta
 | 消息可见性 | 管理员全见；骑手只见定向给自己或自己订单的骑手广播；学生只见定向给自己或自己订单的学生广播，且屏蔽照片审核类；查不到学生时不再广播全体 | `notification_service._is_visible` |
 | 接口鉴权 | 管理类接口仅管理员；订单写操作仅骑手本人订单或管理员、学生只读；读接口按订单归属；判定写在路由函数体内，不依赖 `Depends` 依赖 | `order_access.can_access_order` / `can_write_order` |
 | 越权反向用例 | 52 条（未登录 401 / 越权 403 / 归属外 403 / 本人与管理员放行） | `tests/test_auth_guard.py` |
+| 静态资源版本串 | `app.js` / `style.css` / `vue.global.prod.js` / `echarts.min.js` 统一带 `?v=YYYYMMDD`，**每次改前端必升版本**；否则浏览器缓存旧 JS 配新模板 → 模板调用不存在的方法 → Vue 渲染报错 → 整页白屏 | `frontend/index.html` |
+| 全局错误捕获 | 页面顶部捕获 `error` / `unhandledrejection` 并显示红色错误条（消息 + 文件行号 + stack），出错时不再「无提示白屏」 | `frontend/index.html` |
+| 岗位收敛 | 配送侧只保留**配送车驾驶员**(driver) 与**楼下站点人员**(station) 两个岗位（原「骑手」已下线）；权限统一由 `DELIVERY_ROLES` 判定 | `app/constants.py` / `app/services/auth_service.py` |
+| 室内高亮 | `/api/spaces/.../rooms` 每间返回 `has_order`（该寝室有未送达订单），供室内平面图高亮 | `app/routers/spaces.py` |
 | 订单来源 | 统一手动录入（`source` 恒为 `manual`）；OCR 自动录入已下线，图片只作轨迹留痕与质量审核 | `order_service.create_order` / `batch_create` |
 | 楼栋坐标归一 | 查坐标前先归一，「致远居一栋」命中「致远居1栋」；未知楼栋回退致远居锚点（高德 POI 实测 103.884634, 30.785989），不再用最远约 5.4 km 的哈希偏移 | `dispatch_service._coords` / `plan_dispatch` |
 | 分栋坐标来源 | 高德**无分栋 POI**（POI 只有致远居整体与「致远居1舍」；搜「致远居N舍」会模糊回退到 1 舍），故分栋坐标取自**地理编码接口**按「成都工业学院郫都校区致远居N栋」的地址库匹配值（2026-11-30 实测） | `dispatch_service.CAMPUS_BUILDINGS` |
@@ -816,9 +1013,19 @@ curl -s http://127.0.0.1:8000/api/meta
 | 多校门路线 | 校门一号门/北门/西门/西北门；按订单登记经纬度就近分配交接门，无坐标默认西门；车次按门分组 | `dispatch_service._gate_for_order` / `GATES` |
 | 渐进式路线 | 每趟输出 `stops` 站点序列；前端只画到「当前待送楼栋」，该楼栋送达后自动延伸到下一栋（每 12 秒刷新方案） | `dispatch_service.plan_dispatch` / `app.js:routeUpTo` |
 | 单图车次切换 | 多趟路线不叠在一张图；地图上方车次标签（车次号/交接门/运单量/当前站点），点击标签切换查看该趟路线 | `app.js:selectTrip` / `drawMap` |
-| 浏览器自动填充防护 | 人员管理搜索框为 `type=search` + `autocomplete=off`，登录手机号框标注 `type=tel`，避免 Chrome 把已登录手机号自动填进搜索框并触发列表过滤 | `frontend/index.html` |
+| 消息中心子栏板 | 消息中心拆为「系统通知 / 私聊」两个栏板（不再各板块挤在一页）；私聊支持管理员 ↔ 骑手/学生一对一，会话与消息落库、按会话记未读 | `app/routers/chats.py` / `app/services/chat_service.py` |
+| 骑手岗位细分 | 配送侧拆为「骑手 / 运输车驾驶员 / 楼下站点人员」，三者共享订单写权限与轨迹可见性（`DELIVERY_ROLES` 常量统一判定，避免新增角色看不到订单）；管理员可与配送侧/学生私聊，配送侧只能与管理员私聊 | `app/constants.py` / `app/services/auth_service.py` |
+| 室内定位 | 楼道内 GPS 失效，改为「楼栋 + 楼层 + 寝室」三级定位：节点坐标取楼栋坐标并记录楼层寝室；前端提供三级选择（数据来自 `/api/spaces/*`）与室内图入口 | `app/services/order_service.py` / `frontend/app.js:onIndoorBuilding` |
 | 通知已读反馈 | 全部标为已读返回标记条数并弹提示，失败弹错误详情；未读计数改用后端全量数（此前只统计已加载的前 50 条） | `app.js:markAllRead` / `unreadCount` |
+| 通知分组折叠 | 通知中心按类型分四组（异常处置 / 配送流程 / 风险权重 / 其他），每组可折叠并显示条数与未读数；组内按时间倒序；长内容默认两行、点击展开；历史 `event_type=system` 的通知按标题关键词兜底归类 | `app.js:notifGroups` / `notifCategory` |
+| 概览页通知摘要 | 概览页「最新通知」是**时间线形态**（时间点 + 分类 + 标题 + 单行摘要 + 要点），与通知中心的分组折叠是两种不同界面；**只显示全局最新 6 条**（不是每组各取几条）；概览不提供跳转入口，两处互不跳转 | `app.js:notifLatest` / `notifKindName` |
+| 前端静态资源版本串 | `app.js` / `style.css` / `vue.global.prod.js` 引用带 `?v=YYYYMMDD`，避免浏览器缓存旧 JS 配新模板导致整页白屏 | `frontend/index.html` |
+| 通知要点高亮 | 从消息正文抽取重点信息并着色：异常原因（红）、订单号（蓝）、风险系数（橙）；风险类消息的原因标注为「风险原因」 | `app.js:notifHighlights` |
+| 学生端隐藏自动审批 | 学生不能推进配送节点，AI 助手的自动审批开关对学生角色直接不渲染，避免误解 | `index.html` 的 `chat-options` |
 | 多门与站点回归 | 3 条（就近选门 / 门集合含北门西北门 / 按门分组且带 stops） | `tests/test_dispatch_gates.py` |
+| 关键节点缺证 | 校外交接 / 到寝交接已发生但无照片 → 每个缺证节点 +50 风险并定向通知管理员（不阻断流程、持久化查重、补拍后消除） | `risk_service.missing_proof_nodes` / `risk_monitor_service` |
+| 寝室号不符分级 | 读到但与订单不符 +70（到寝节点不符直接 100）；疑似 OCR 误读（缺位/多位且编辑距离近）转人工不判错；提取时过滤订单号与手机号 | `image_audit.judge_room_mismatch` / `risk_service.photo_risk_weight` |
+| 取证与风险回归 | 6 条（缺识别证与通知去重 / 补拍消除 / 号码提取 / 编辑距离 / 不符分级 / 权重分级） | `tests/test_evidence_risk.py` |
 | 颜色熵区分度 | 噪声 14.6 vs 正常 1.3（> 10 倍） | 实测样本 |
 | 异常状态机 | 5 态 | pending → investigating → located → compensated → resolved |
 | 异常类型 | 2 类 | lost / not_delivered |
@@ -879,6 +1086,65 @@ campus_delivery/
 
 ---
 
+---
+
+## 9.5 楼道空间数据与三维孪生（3.9B 方案 → 3.11 落地）
+
+> 详细方案见 `docs/设计_3.9B_楼道空间数据与三维投影视图.md`。本节记录方案的结论摘要与**实际落地后的技术选型修正**。
+
+### 9.5.1 定位为什么要在末端换手段
+
+外卖到寝室的最后几十米，**GPS 是失效的**——误差 5～15 米，而「3 栋 4 单元 502」这种信息 GPS 给不了，
+**空间数据能给**。因此定位分层处理：
+
+| 阶段 | 跨度 | 手段 | 精度要求 |
+|---|---|---|---|
+| 校外 → 校门 | 数百米～数公里 | 车端 GNSS/北斗模块 | 低（3–10 米足够） |
+| 校门 → 楼下站点 | 数十米～数百米 | 高德 Web 服务 + 车端连续上报 | 中 |
+| **楼下站点 → 寝室** | **数十米** | **楼栋 + 楼层 + 寝室（三级空间定位）** | **楼层级 + 房间号** |
+
+### 9.5.2 空间数据的实测来源
+
+成都工业学院致远居 6 栋为 **E 字型、3 条楼道**（1–5 栋为 U 字型 2 条楼道，见[学院论坛资料](http://www.ceczyz.com/forum.php?mod=viewthread&action=printable&tid=3352)）；
+现场实拍消防疏散图 4 张（含人工标注），确认了三条规律：
+
+1. **同一条楼道内，奇数寝室在左、偶数在右**（三个楼道一致）；
+2. **房间号 = 楼栋 + 楼层 + 序号**（6 栋 5 层为 65xx；「温馨提示」公告中的自习室号 6383/6483/6583 印证了 `6+层+序号` 的编码规则）；
+3. **同一层内房间号沿楼道连续，但跨楼道会跳回**，且**功能房（洗衣房等）占用号位形成空洞**。
+
+> **由此得出一个关键设计结论**：奇偶分布规律跨层一致，但**每层的「号段 → 位置」映射不同**，
+> 因此**不能靠公式推算，必须逐层存一份映射**。这正是新增两张表而非加字段的原因。
+
+### 9.5.3 三维孪生的技术选型（方案结论已被实现修正）
+
+**原方案结论**：采用 SVG + CSS 3D 变换的等轴测「楼层爆炸视图」，不引入 Three.js 等三维引擎。理由是项目技术栈为 Vue3 CDN 免构建 + 传统 CSS，引入构建类依赖违反 R4/R6。
+
+**实际落地（3.11）改用 Three.js r147 单文件页**（`frontend/space_twin.html`，本地 UMD + CDN 降级）：
+
+| 维度 | 原方案（SVG + CSS 3D） | 实际实现（Three.js） | 原因 |
+|---|---|---|---|
+| 依赖引入 | 零新增依赖 | 新增一个本地托管的 `three.min.js`（594KB，MIT） | Three.js 提供 UMD 单文件，**不引入构建链**，与 R4/R6 不冲突——原判断「引入三维引擎即违反免构建约束」不成立 |
+| 楼层表达 | 2D 矢量路径堆叠 | 真实 3D 体块 + 材质 + 光照 | 站点人员需要的是「这间房在走廊哪一侧」的直观空间感，等轴测 SVG 的平面化表达不够 |
+| 阳台/楼梯 | 需手工画符号 | 体块 + 栏杆 + 标高可直接建模 | 致远居 6 栋实测布局含阳台（占 2 格）与楼梯（占 1 格），三维体块表达更自然 |
+| 逐间高亮 | SVG path 支持 | 换材质 + 线框笼（`applyMultiHighlight`） | 两者都可实现，但三维高亮的层次感更强 |
+
+**布局模型（由实地勘测反推并验证）**：
+
+- 每列统一 **15 格模数**（15 × 1.8667 = 28.0m）；
+- **楼梯占 1 格**（C1 右列、C2 左列、C3 左列），**阳台占 2 格且统一在第 7–8 格**（楼中段 z 13.87~17.6）；
+- 三列房间数：C1 左 13 + 阳台、C1 右 14、C2 左 14、C2 右 13 + 阳台、C3 左 14、C3 右 13 + 阳台 = **81 间**；
+- 交叉验证全部吻合：6513↔6516、6525↔6528、6541↔6542、6568↔6567。
+
+**待送批量高亮**（3.11 新增）：站点人员一次送一筐，`GET /api/orders/pending-rooms?building=` 返回该楼待送寝室，前端逐间换高亮材质 + 线框笼，楼层按钮显示该层待送数，侧栏汇总卡显示总数与分布；每 5 秒轮询，清单无变化不重建（避免闪烁），订单推进到寝后对应高亮自动消失。
+
+### 9.5.4 边界（必须如实说明）
+
+- 疏散图是**消防疏散用途的示意图，不是施工图**——只能表达空间关系，不能表达尺寸、门窗、卫生间进深；
+- 现仅完成**致远居 6 栋**建模（5F 共 81 间），**4F 与其余楼栋未做**；其余楼栋进入室内图会提示「该楼栋模型尚未建立」；
+- 人工标注可能出错，因此每层带 `verified` 标记，**未校对楼层只展示不参与配送决策**；
+- 其他楼栋为 U 字型（2 楼道），**不得把 6 栋的形状硬编码**；
+- 三维页为**独立单文件页**，不接入 Vue 主 SPA 的状态体系，通过 URL 参数（`?building=&floor=&rooms=`）与主应用联动。
+
 ## 10. 已知边界与演进方向
 
 本节如实列出 3.0 尚未实现或有限制的部分，供评审与后续迭代参考。
@@ -887,6 +1153,13 @@ campus_delivery/
 
 | 项 | 现状 | 影响 | 后续动作 |
 |---|---|---|---|
+| **关键节点照片必传（4.0 已落地）** | `PHOTO_REQUIRED_NODES` 已真正接线：推进到校外交接 / 到寝交付时未带照片直接 400 拒绝；照片随状态一起提交并挂到新节点 | **阻断式准入**：现场网络不可用时骑手在地下室交不了单，只能事后补录 | 保持阻断（这是取证完整性的底线）；补录入口已开放在「照片审核」页 |
+| **异常工单的定级与 SLA 依赖人工触发** | SLA 计时从工单生成开始，但**没有后台定时巡检**——超时状态需管理员打开页面时才被看到 | 超时工单不会主动推送提醒 | 已加入 `sla_due_at` 与卡片倒计时；定时巡检见「下一期候选方向」 |
+| **仅致远居 6 栋建有三维模型** | 其余楼栋进入室内图会提示「该楼栋模型尚未建立」；5F 已按疏散图矢量化，4F 与其余楼层尚未建模 | 站点人员在未建模楼栋无法用三维图找寝室 | 按楼栋逐步补充 `building_floors` / `room_spots` |
+| **外卖平台对接仅为契约与 mock（3.13）** | `/api/integration/contract` 输出完整契约；`/api/integration/{platform}/push` 为 mock 实现（签名校验 + 幂等 + 楼栋归一均真实生效） | 真实平台事件尚未接入，订单仍需人工录入 | 已产出契约与 mock，拿到平台开放平台资质与商户授权后替换数据源即可，契约不变 |
+| **OCR「未读到」与「读到但不符」未区分（3.9 规划）** | `image_audit.audit_image` 已按 `expected_room in ocr_text` 判定 `has_room`，但 `audit_result` 未保留**实际识别到的号码**；`risk_service.photo_risk_weight` 中「未识别到订单号/寝室号」与「未识别到外卖」同为 +10 | **送错房间（识别到别的寝室号）与拍摄角度不佳（没读到）在风险上等价**，前者实际危害更大却只有 10 分 | 3.9 P0：保留 OCR 实际识别内容，新增 `room_mismatch` 判定，不一致按独立高权重计入；并对疑似 OCR 误读（如 `502` vs `S02`）转人工复核而非直接判错 |
+| **实时定位精度单一（3.9 规划）** | 位置数据仅来自浏览器 `navigator.geolocation`（HTTP 环境不可用，见 `frontend/index.html:755`）与前端手动选点；`amap_client` 未接 IP 定位；`vehicle_trips` 无实时位置字段（`route` 仅为静态规划路线） | 运输车在途位置不可见；到寝室阶段 GPS 误差 5～15 米，与「楼栋+楼层+寝室」的精度需求完全不匹配 | 3.9 P1/P2：车端 GNSS 模块上报 + 高德 IP 定位兜底 + **末端改用楼栋/楼层/寝室三级定位**（楼道平面图） |
+| **楼道空间数据缺失（3.9B 规划）** | 无楼栋-楼层-寝室结构表，无楼道平面图资源；现仅完成致远居 6 栋 5 层的**现场勘测与人工标注**（4 张疏散图照片，含三个楼道的奇偶分布与号段规则），其余楼层与楼栋未勘测 | 楼下站点人员需人工记忆每层多少单、哪间是哪间；照片无法与空间位置对照；末端定位仍只能靠 GPS，而 GPS 在楼道内误差 5～15 米 | 3.9B T1–T8：新增 `building_floors` / `room_spots` 两表；楼层骨架由疏散图矢量化得到（**存矢量路径而非图片**，以支持逐层渲染与房间高亮）；每层带 `verified` 标记，**未人工校对的楼层只展示、不参与配送决策**；末端定位改「楼栋+楼层+寝室」三级，室内 GPS 失效时以空间数据替代 |
 | **业务子 Agent 数量** | 已有 `anomaly_agent` 与 `ops_agent` 两个真实业务子 Agent；`supervisor` 与 `finalize` 是编排节点 | 订单分拣、路径规划仍是确定性算法 + 前端按钮调用，未接入自然语言入口 | 新增分拣/调度 Agent 时沿用现有 tools + context 模式 |
 | **运营统计覆盖面** | 只支持 5 类指标；范围外问题明确拒答并给出可问方向，不接 LLM 自由生成 SQL | 管理员问超出 5 类的问题时需要换一种问法或联系管理员 | 按需扩充 `QUESTION_PATTERNS`；LLM 兜底作为下一步评估项 |
 | **checkpoint 持久化** | `MemorySaver`，进程内多轮记忆，**重启即丢** | 服务器重启后对话上下文不保留 | 换 `langgraph.checkpoint.redis.RedisSaver`（DCS），无需改表 |
@@ -900,15 +1173,22 @@ campus_delivery/
 
 ### 10.2 版本状态
 
-- 3.0 代码与运营分析模块**已提交 Git**：`main` 分支于 2026-10-27 完成初始基线提交（`28939e3`）与三次 3.0 增量提交（`9f0d307` / `0ed8b6d` / `c325e0b`），并已推送至公开仓库；
-- 工作区临时文件（`campus_delivery.db`、`test_tmp.db`、`.env`、过程脚本）已由 `.gitignore` 排除，未进入版本库。
+- 代码已提交 Git 并推送至公开仓库（`yyxz0611/campus_delivery`，`main` 分支）。基线提交 `28939e3` 之后历次增量：
+  `9f0d307`（3.0 智能体层）→ `0ed8b6d`（AI 助手入口）→ `c325e0b`（3.0 设计文档）→ `ab1062c`（3.2 照片三态审核）→
+  `c066319`（3.4/3.6/3.7 鉴权收口与多门路线）→ `8d44f18`（3.3/3.8 前端增强）→ `72830e9`（3.8 文档同步）→
+  `fd2bc60` / `f160339`（自动填充污染修复）→ **本次提交（3.10–4.0 订单管理 / 三维孪生 / 异常闭环 / 照片强制 / 平台契约）**；
+- 工作区临时文件（`campus_delivery.db`、`.env`、`output/` 交付包、`samples/` 参考位图、`_pb_build/` 构建脚本、前端备份文件）已由 `.gitignore` 排除，未进入版本库；
+- `.env` **从不入库**，仓库内只有可公开的 `.env.example`。
 
 ### 10.3 下一期候选方向
 
-1. **分拣与调度 Agent**：让「批量导入后自动装箱排线」可以用自然语言触发，但算法仍走 `dispatch_service`；
-2. **多轮对话持久化**：接 DCS Redis 后支持跨设备继续会话；
-3. **订单 Agent**：只读解释型 Agent，回答「我的订单到哪了」，复用 `query_order_log`；
-4. **A/B 与灰度**：Supervisor 路由策略可插拔，便于对比关键词兜底与模型路由的准确率。
+1. **异常工单 SLA 定时巡检**：后台任务按 `sla_due_at` 扫描超时工单并定向提醒管理员（当前只在前端倒计时展示）；
+2. **更多楼栋三维建模**：把 `building_floors` / `room_spots` 扩到 4F 与其余楼栋，解除「只有 6 栋可用」的限制；
+3. **外卖平台真实接入**：拿到开放平台资质后替换 mock 数据源，契约不动；
+4. **分拣与调度 Agent**：让「批量导入后自动装箱排线」可以用自然语言触发，但算法仍走 `dispatch_service`；
+5. **多轮对话持久化**：接 DCS Redis 后支持跨设备继续会话；
+6. **订单 Agent**：只读解释型 Agent，回答「我的订单到哪了」，复用 `query_order_log`；
+7. **A/B 与灰度**：Supervisor 路由策略可插拔，便于对比关键词兜底与模型路由的准确率。
 
 ---
 
@@ -964,16 +1244,48 @@ campus_delivery/
 | **POST** | **`/api/assistant/chat`** | **★ 3.0：AI 助手对话** |
 | **POST** | **`/api/ops/ask`** | **★ 3.0：自然语言取运营统计（仅管理员）** |
 | **POST** | **`/api/ops/raw`** | **★ 3.0：只读 SQL 调试入口，经闸门校验（仅管理员）** |
+| **GET** | **`/api/orders/directory`** | **★ 3.10：录单补全目录（楼栋 + 人员），供手动录入时联动提示** |
+| **GET** | **`/api/orders/pending-rooms`** | **★ 3.11：本楼待送寝室清单（站点人员仅限自己负责的楼栋），供三维图批量高亮** |
+| **GET** | **`/api/tracking/{order_id}/pings`** | **★ 3.10：位置心跳序列（每 5 秒一条）** |
+| **GET** | **`/api/spaces/buildings`** | **★ 3.9：楼栋列表（已建模者带 `verified` 闸门）** |
+| **GET** | **`/api/spaces/floors`** | **★ 3.9：某楼栋的楼层骨架** |
+| **GET** | **`/api/spaces/rooms`** | **★ 3.9：某楼层的寝室点位** |
+| **GET** | **`/api/spaces/lookup`** | **★ 3.9：楼栋 / 楼层 / 寝室三级反查** |
+| **GET** | **`/api/spaces/floor-from-room`** | **★ 3.9：由寝室号反查楼层** |
+| **GET** | **`/api/spaces/tasks`** | **★ 3.9：某楼栋某层的待送任务清单** |
+| **GET** | **`/api/chats/contacts`** | **★ 3.9：私聊联系人（按订单关联筛选，管理员置顶）** |
+| **POST** | **`/api/chats/threads`** | **★ 3.9：开启或复用会话** |
+| **GET** | **`/api/chats/threads/{id}/messages`** | **★ 3.9：会话消息** |
+| **POST** | **`/api/chats/threads/{id}/messages`** | **★ 3.9：发送消息** |
+| **DELETE** | **`/api/chats/contacts/{peer_id}`** | **★ 3.9：移除联系人（隐藏而非拉黑）** |
+| **POST** | **`/api/chats/contacts/{peer_id}/restore`** | **★ 3.9：恢复联系人** |
+| **POST** | **`/api/feedback`** | **★ 3.12：提交反馈报修（平台系统问题）** |
+| **GET** | **`/api/feedback`** | **★ 3.12：反馈列表** |
+| **PATCH** | **`/api/feedback/{id}`** | **★ 3.12：处理反馈（仅管理员）** |
+| **GET** | **`/api/anomalies/{id}/case`** | **★ 3.12：工单视图（阶段 / 门槛 / SLA / 定责 / 证据链）** |
+| **POST** | **`/api/anomalies/{id}/advance`** | **★ 3.12：推进工单到下一阶段（门槛不满足返回具体原因）** |
+| **GET** | **`/api/anomalies/{id}/settle_parties`** | **★ 3.12：结算可选对象（补偿 / 责任）** |
+| **POST** | **`/api/anomalies/{id}/settle`** | **★ 3.12：协商结算（幂等，一罚一补，三方通知）** |
+| **GET** | **`/api/anomalies/archived`** | **★ 3.12：归档库（按分类筛选 + 关键词搜索）** |
+| **GET** | **`/api/anomalies/archive_categories`** | **★ 3.12：归档库分类统计（按定责 / 按类型）** |
+| **POST** | **`/api/anomalies/{id}/archive`** | **★ 3.12：归档完结卷宗** |
+| **POST** | **`/api/anomalies/{id}/unarchive`** | **★ 3.12：从归档库取回工作台** |
+| **GET** | **`/api/integration/contract`** | **★ 3.13：外卖平台对接契约（字段映射 / 事件 / 签名 / 前置条件）** |
+| **POST** | **`/api/integration/{platform}/push`** | **★ 3.13：平台事件接收（HMAC 签名校验 + 幂等 + 楼栋归一）** |
+| **GET** | **`/api/integration/logs`** | **★ 3.13：平台推送记录（仅管理员）** |
 | GET | `/api/meta` | 云服务与运行状态 |
 | GET | `/health` | 健康检查 |
+| GET | `/space-twin` | 致远居 6 栋三维数字孪生页 |
 
 ## 附录 B：Agent 工具契约
 
 | 工具 | 参数 | 返回 | 前置条件 |
 |---|---|---|---|
 | `query_order_log` | `order_no: str` | JSON：订单 + 轨迹节点 + 异常记录 | 订单存在且当前身份有权 |
-| `report_anomaly` | `order_no: str`, `anomaly_type: str`（`lost` / `not_delivered`）, `description: str = ""` | JSON：异常 id / 状态 | 订单存在且有权；建议先调 `query_order_log` |
+| `report_anomaly` | `order_no: str`, `anomaly_type: str`（`lost` / `not_delivered` / `other`）, `description: str = ""` | JSON：异常 id / 状态 | 订单存在且有权；建议先调 `query_order_log`；选 `other` 须在描述中写清具体情况 |
 | `list_my_anomalies` | 无 | JSON 数组：本人上报的异常 | 已登录 |
+| `get_anomaly_case` | `anomaly_id: int` | JSON：阶段 / 下一阶段与门槛 / SLA 剩余 / 定责 / 证据链 | 已登录且有权查看该工单 |
+| `advance_anomaly_case` | `anomaly_id: int`, `to_stage: str`, `verify_conclusion: str = ""`, `attribution: str = ""`, `close_summary: str = ""` | JSON：`ok` / 当前阶段 / 下一阶段 / 门槛是否满足 | 仅管理员；阶段只能逐级推进；门槛不满足时如实返回原因（不得假装已推进） |
 | `send_notification` | `target: str`, `title: str`, `content: str`, `order_no: str = ""` | JSON：通知 id / 目标 / 是否发送 | 目标合法；定向用户仅 admin；`order_no` 需有权 |
 | `ask_ops_metrics` | `question: str` | JSON：`summary` / `intent` / `columns` / `column_labels` / `rows` / `overview`；失败返回 `error` | 当前身份必须是 admin；问题命中 5 类指标之一 |
 | `list_high_risk_orders` | 无 | JSON：高风险订单数 + 每单订单号/风险分/原因 | 当前身份必须是 admin |
@@ -985,4 +1297,4 @@ campus_delivery/
 
 ---
 
-> 文档版本 v3.8（2026-11-30）　编制依据：`campus_delivery` 工作区代码实测统计　关联仓库：`https://github.com/yyxz0611/campus_delivery`
+> 文档版本 v3.9（2026-12-02）　编制依据：`campus_delivery` 工作区代码实测统计　关联仓库：`https://github.com/yyxz0611/campus_delivery`

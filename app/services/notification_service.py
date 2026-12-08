@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..constants import DELIVERY_ROLES
 from ..redis_client import redis_client
 from .building_service import same_building
 
@@ -100,7 +101,7 @@ def notify_for_order(
 ) -> None:
     """订单相关通知：学生（精确到人）、管理员（全体），可选骑手（精确到人）。
 
-    variants 按角色给出不同文案，形如 {"admin": (标题, 正文), "rider": (...), "student": (...)}；
+    variants 按角色给出不同文案，形如 {"admin": (标题, 正文), "driver": (...), "student": (...)}；
     未提供的角色用默认 title/content。找不到对应学生 / 骑手时不再广播，避免无关身份收到他人订单消息。
     """
     variants = variants or {}
@@ -114,7 +115,7 @@ def notify_for_order(
     notify(db, order.id, t, c, target_role="admin", event_type=event_type)
 
     if include_rider and order.rider_user_id:
-        t, c = variants.get("rider", (title, content))
+        t, c = variants.get("driver", (title, content))
         notify(db, order.id, t, c, target_user_id=order.rider_user_id, event_type=event_type)
 
 
@@ -158,8 +159,8 @@ def _is_visible(db: Session, n: models.Notification, role: str | None, user_id: 
 
     order = db.get(models.Order, n.order_id) if n.order_id else None
 
-    if role == "rider":
-        if n.target_role != "rider":
+    if role in DELIVERY_ROLES:
+        if n.target_role not in DELIVERY_ROLES:
             return False
         return order is not None and order.rider_user_id == user_id
 

@@ -137,7 +137,7 @@ def test_photo_upload_student_forbidden(client):
 
 
 def test_photo_upload_rider_only_own_orders(client):
-    rider = _register(client, "骑小手", "13900000002", "rider")
+    rider = _register(client, "骑小手", "13900000002", "driver")
     other = _create_order(client, "FWPH003")
     node_id = _make_node(client, other["id"])
     r = _upload_photo(client, other["id"], node_id, _black_photo(), {"X-Auth-Token": rider["token"]})

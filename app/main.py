@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .database import SessionLocal, init_db
 from .redis_client import redis_client
-from .routers import anomalies, assistant, auth, balance, dispatch, notifications, orders, photos, tracking
+from .routers import anomalies, assistant, auth, balance, chats, dispatch, feedback, integration, notifications, orders, photos, spaces, tracking
 from .routers import admin as admin_router
 from .routers import ops as ops_router
 from .services import auth_service
@@ -47,6 +47,10 @@ app.include_router(admin_router.router)
 app.include_router(balance.router)
 app.include_router(assistant.router)
 app.include_router(ops_router.router)
+app.include_router(spaces.router)
+app.include_router(chats.router)
+app.include_router(feedback.router)
+app.include_router(integration.router)
 
 # 照片等静态资源（本地存储；生产可切换 OBS）
 app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
@@ -109,3 +113,21 @@ def vue_js():
 @app.get("/echarts.min.js", include_in_schema=False)
 def echarts_js():
     return FileResponse(str(settings.frontend_dir / "echarts.min.js"), media_type="application/javascript")
+
+
+@app.get("/space-twin", include_in_schema=False)
+def space_twin():
+    """致远居 6 栋三维空间模型页面（对接 /api/spaces/*，token 由页面自带输入框提供）。"""
+    return FileResponse(
+        str(settings.frontend_dir / "space_twin.html"),
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/three.min.js", include_in_schema=False)
+def three_js():
+    return FileResponse(
+        str(settings.frontend_dir / "three.min.js"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )

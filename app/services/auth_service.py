@@ -9,7 +9,7 @@ import secrets
 import string
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -17,10 +17,15 @@ from ..redis_client import redis_client
 from . import email_service
 from .building_service import normalize_building
 
-VALID_ROLES = {"admin", "rider", "student"}
-SIGNUP_ROLES = {"rider", "student"}
+VALID_ROLES = {"admin", "driver", "station", "student"}
+SIGNUP_ROLES = {"driver", "station", "student"}
 
-ROLE_LABELS = {"admin": "管理员", "rider": "骑手", "student": "学生"}
+ROLE_LABELS = {
+    "admin": "管理员",
+    "driver": "运输车驾驶员",
+    "station": "楼下站点人员",
+    "student": "学生",
+}
 
 _PASSWORD_RE = re.compile(r"^[A-Za-z0-9]{6,12}$")
 
@@ -132,8 +137,23 @@ def register(db: Session, name: str, phone: str, email: str, password: str, role
     return user, role
 
 
+def count_admins(db: Session) -> int:
+    """系统里 admin 身份的数量（本系统约定恒为 0 或 1）。"""
+    return int(db.scalar(
+        select(func.count(models.UserCredential.id))
+        .where(models.UserCredential.role == "admin")
+    ) or 0)
+
+
 def ensure_builtin_admin(db: Session, phone: str, password: str) -> None:
-    """确保存在内置管理员账号（幂等）。"""
+    """确保存在内置管理员账号（幂等，且**全系统只允许一个 admin**）。
+
+    若系统里已经存在任意 admin，则直接返回、绝不新建第二个：
+    管理员账号是配置态（ADMIN_PHONE / ADMIN_INITIAL_PASSWORD），
+    改配置不应产生第二个管理员，否则「管理员」这个身份就不再唯一。
+    """
+    if count_admins(db) > 0:
+        return
     user = db.scalar(select(models.User).where(models.User.phone == phone))
     if user is None:
         user = models.User(name="管理员", phone=phone)

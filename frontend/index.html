@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>校园外卖配送对接平台</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=20261208i" />
 </head>
 
 <body>
@@ -20,12 +20,11 @@
           <button :class="{active: authMode==='register'}" @click="authMode='register'">注册</button>
         </div>
         <div class="login-identity">
-          <input v-if="authMode==='register'" v-model="authForm.name" name="auth_name"
-              autocomplete="off" data-lpignore="true" placeholder="姓名" />
-          <input v-model="authForm.phone" type="tel" name="auth_phone"
-              autocomplete="tel" placeholder="手机号" />
-          <input v-if="authMode==='register'" v-model="authForm.email" name="auth_email"
-              autocomplete="off" data-lpignore="true" placeholder="邮箱（用于找回密码）" />
+          <input v-if="authMode==='register'" v-model="authForm.name" name="auth_name" autocomplete="off"
+            data-lpignore="true" placeholder="姓名" />
+          <input v-model="authForm.phone" type="tel" name="auth_phone" autocomplete="tel" placeholder="手机号" />
+          <input v-if="authMode==='register'" v-model="authForm.email" name="auth_email" autocomplete="off"
+            data-lpignore="true" placeholder="邮箱（用于找回密码）" />
           <input v-model="authForm.password" type="password" placeholder="密码（6-12位字母数字）" />
           <div v-if="authMode==='register'" class="role-pick">
             <label v-for="r in signupRoles" :key="r.id" class="role-pick-item"
@@ -44,8 +43,8 @@
         <div class="modal">
           <h3>找回密码</h3>
           <div class="form-grid">
-            <label>邮箱<input v-model="forgot.email" name="forgot_email" autocomplete="off"
-              data-lpignore="true" placeholder="注册时绑定的邮箱" /></label>
+            <label>邮箱<input v-model="forgot.email" name="forgot_email" autocomplete="off" data-lpignore="true"
+                placeholder="注册时绑定的邮箱" /></label>
             <label>验证码
               <div class="code-row">
                 <input v-model="forgot.code" placeholder="6位数字" />
@@ -93,33 +92,92 @@
 
       <main class="content">
         <!-- 概览 -->
-        <section v-if="current==='dashboard'">
-          <h1>概览 · 实时态势</h1>
-          <div class="stat-cards">
-            <div class="stat">
-              <div class="stat-num">{{ stats.total }}</div>
-              <div class="stat-label">总订单</div>
+        <section v-if="current==='dashboard'" class="ov">
+          <div class="ov-head">
+            <div>
+              <h1>概览</h1>
+              <p class="ov-sub">实时态势 · 数据每 5 秒随通知刷新</p>
             </div>
-            <div class="stat">
-              <div class="stat-num">{{ stats.in_transit }}</div>
-              <div class="stat-label">配送中</div>
+            <button class="btn" @click="loadAll">刷新数据</button>
+          </div>
+
+          <div class="ov-kpis">
+            <div class="ov-kpi k-total">
+              <div class="ov-kpi-bar"></div>
+              <div class="ov-kpi-body">
+                <div class="ov-kpi-label">总订单</div>
+                <div class="ov-kpi-value">{{ stats.total }}<span class="ov-kpi-unit">单</span></div>
+                <div class="ov-kpi-foot">全部录入订单</div>
+              </div>
             </div>
-            <div class="stat">
-              <div class="stat-num">{{ stats.delivered }}</div>
-              <div class="stat-label">已到寝</div>
+            <div class="ov-kpi k-transit">
+              <div class="ov-kpi-bar"></div>
+              <div class="ov-kpi-body">
+                <div class="ov-kpi-label">配送中</div>
+                <div class="ov-kpi-value">{{ stats.in_transit }}<span class="ov-kpi-unit">单</span></div>
+                <div class="ov-kpi-foot">占比 {{ ovPct(stats.in_transit) }}%</div>
+              </div>
             </div>
-            <div class="stat">
-              <div class="stat-num" style="color:var(--danger)">{{ stats.abnormal }}</div>
-              <div class="stat-label">异常</div>
+            <div class="ov-kpi k-done">
+              <div class="ov-kpi-bar"></div>
+              <div class="ov-kpi-body">
+                <div class="ov-kpi-label">已到寝</div>
+                <div class="ov-kpi-value">{{ stats.delivered }}<span class="ov-kpi-unit">单</span></div>
+                <div class="ov-kpi-foot">签收完成率 {{ ovPct(stats.delivered) }}%</div>
+              </div>
+            </div>
+            <div class="ov-kpi k-abnormal">
+              <div class="ov-kpi-bar"></div>
+              <div class="ov-kpi-body">
+                <div class="ov-kpi-label">异常</div>
+                <div class="ov-kpi-value">{{ stats.abnormal }}<span class="ov-kpi-unit">单</span></div>
+                <div class="ov-kpi-foot">{{ stats.abnormal ? '需及时处置' : '当前无异常' }}</div>
+              </div>
             </div>
           </div>
-          <div class="panel">
-            <div class="panel-head">最近通知</div>
-            <div v-for="n in notifications" :key="n.ts" style="padding:8px 0;border-bottom:1px solid var(--border)">
-              <strong>{{ n.title }}</strong> <span class="mono">{{ n.ts }}</span>
-              <p class="hint">{{ n.content }}</p>
+
+          <div class="ov-grid">
+            <div class="panel ov-flow">
+              <div class="panel-head">
+                <span>订单流转</span>
+                <span class="ov-flow-total">{{ stats.total }} 单</span>
+              </div>
+              <div class="ov-flow-track">
+                <div class="ov-flow-seg seg-done" :style="{width: ovPct(stats.delivered)+'%'}"
+                  :title="'已到寝 ' + stats.delivered"></div>
+                <div class="ov-flow-seg seg-transit" :style="{width: ovPct(stats.in_transit)+'%'}"
+                  :title="'配送中 ' + stats.in_transit"></div>
+                <div class="ov-flow-seg seg-abnormal" :style="{width: ovPct(stats.abnormal)+'%'}"
+                  :title="'异常 ' + stats.abnormal"></div>
+              </div>
+              <div class="ov-flow-legend">
+                <span><i class="lg-done"></i>已到寝 {{ stats.delivered }}</span>
+                <span><i class="lg-transit"></i>配送中 {{ stats.in_transit }}</span>
+                <span><i class="lg-abnormal"></i>异常 {{ stats.abnormal }}</span>
+              </div>
             </div>
-            <p v-if="!notifications.length" class="hint">暂无通知</p>
+
+            <div class="panel ov-notif">
+              <div class="panel-head">
+                <span>最新通知</span>
+                <button class="ov-link" @click="current='notifications'">查看全部</button>
+              </div>
+              <div v-if="notifLatest.length" class="ov-notif-list">
+                <div v-for="n in notifLatest" :key="n.id" class="ov-notif-item"
+                  :class="[notifCategory(n), {unread: !n.is_read}]" @click="markNotificationRead(n)">
+                  <span class="ov-notif-flag"></span>
+                  <div class="ov-notif-main">
+                    <div class="ov-notif-title">
+                      <span class="ov-notif-name">{{ n.title }}</span>
+                      <span class="ov-notif-kind">{{ notifKindName(n) }}</span>
+                    </div>
+                    <p class="ov-notif-text">{{ n.content }}</p>
+                  </div>
+                  <span class="ov-notif-time mono">{{ formatTimeShort(n.ts) }}</span>
+                </div>
+              </div>
+              <p v-else class="ov-empty">暂无通知</p>
+            </div>
           </div>
         </section>
 
@@ -127,16 +185,34 @@
         <section v-if="current==='orders'">
           <h1>{{ currentRole==='student' ? '我的订单' : '外卖订单 · 批量管理' }}</h1>
           <div class="toolbar">
-            <input v-model="orderFilter.keyword" type="search" name="order_filter" autocomplete="off"
-              data-lpignore="true" data-1p-ignore="true" inputmode="search"
-              placeholder="搜索订单号 / 用餐人 / 楼栋 / 商家" @keyup.enter="loadOrders" />
+            <div class="kw-wrap">
+              <input v-model="orderFilter.keyword" type="search" name="order_filter" autocomplete="off"
+                data-lpignore="true" data-1p-ignore="true" inputmode="search"
+                placeholder="搜索订单号 / 用餐人 / 楼栋 / 商家（可直接选）"
+                @keyup.enter="loadOrders" @input="onOrderKeywordInput" @focus="orderSuggestOpen=true"
+                @keydown.down.prevent="orderSuggestMove(1)" @keydown.up.prevent="orderSuggestMove(-1)"
+                @keydown.esc="orderSuggestOpen=false" />
+              <div v-if="orderSuggestOpen && orderSuggestions.length" class="kw-suggest">
+                <div v-for="(s, i) in orderSuggestions" :key="s.id" class="kw-item"
+                  :class="{active: i === orderSuggestIndex}" @mousedown.prevent="pickOrderSuggestion(s)"
+                  @mouseenter="orderSuggestIndex=i">
+                  <span class="kw-no mono">{{ s.order_no }}</span>
+                  <span class="kw-name">{{ s.customer_name }}</span>
+                  <span class="kw-dorm">{{ s.dorm_building }} {{ s.dorm_room }}</span>
+                  <span class="kw-st">{{ orderLabels[s.status] }}</span>
+                </div>
+              </div>
+            </div>
             <select v-model="orderFilter.status" @change="loadOrders">
               <option value="">全部状态</option>
               <option v-for="(v,k) in orderLabels" :key="k" :value="k">{{ v }}</option>
             </select>
             <button class="btn" @click="loadOrders">查询</button>
-            <button v-if="currentRole==='admin'" class="btn primary" @click="demoBatch">批量导入演示订单</button>
             <button v-if="currentRole!=='student'" class="btn primary" @click="openCreate()">手动录入订单</button>
+            <select v-if="currentRole==='admin'" v-model="twinBuilding" class="twin-building">
+              <option value="致远居6栋">致远居6栋（已建模）</option>
+            </select>
+            <button v-if="currentRole!=='student'" class="btn" @click="openSpaceTwin()">室内图</button>
           </div>
           <div class="panel">
             <table>
@@ -165,8 +241,6 @@
                       }}</span></td>
                   <td>
                     <button v-if="currentRole!=='student'" class="mini" @click="advanceOrder(o)">下一环节</button>
-                    <button v-if="currentRole!=='student'" class="mini" @click="reportLocation(o)"
-                      style="background:#efe">上报位置</button>
                     <button class="mini" @click="viewOrder(o)" style="background:#eef">轨迹</button>
                   </td>
                 </tr>
@@ -179,14 +253,52 @@
               <p class="hint">手动录入的订单会标记为「手动」来源，并自动向学生发送核对通知。</p>
               <div class="form-grid">
                 <label>订单号<input v-model="newOrder.order_no" /></label>
-                <label>用餐人<input v-model="newOrder.customer_name" /></label>
-                <label>楼栋<input v-model="newOrder.dorm_building" /></label>
-                <label>寝室号<input v-model="newOrder.dorm_room" /></label>
+                <label>用餐人
+                  <div class="kw-wrap">
+                    <input v-model="newOrder.customer_name" name="new_order_name" autocomplete="off"
+                      data-lpignore="true" data-1p-ignore="true" placeholder="输入姓名，可从已登记人员中选"
+                      @focus="noField='name'" @input="noField='name'" @blur="noField=''" />
+                    <div v-if="noField==='name' && noPersonOptions.length" class="kw-suggest">
+                      <div v-for="p in noPersonOptions" :key="p.name+p.building+p.room" class="kw-item"
+                        @mousedown.prevent="pickPerson(p)">
+                        <span class="kw-name">{{ p.name }}</span>
+                        <span class="kw-dorm">{{ p.building }} {{ p.room }}</span>
+                        <span class="kw-st">{{ p.phone || '—' }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </label>
+                <label>楼栋
+                  <div class="kw-wrap">
+                    <input v-model="newOrder.dorm_building" name="new_order_building" autocomplete="off"
+                      data-lpignore="true" data-1p-ignore="true" placeholder="输入楼栋，可从已有楼栋中选"
+                      @focus="noField='building'" @input="noField='building'" @blur="noField=''" />
+                    <div v-if="noField==='building' && noBuildingOptions.length" class="kw-suggest">
+                      <div v-for="b in noBuildingOptions" :key="b" class="kw-item" @mousedown.prevent="pickBuilding(b)">
+                        <span class="kw-name">{{ b }}</span>
+                        <span class="kw-dorm">{{ noBuildingCount(b) }} 单</span>
+                      </div>
+                    </div>
+                  </div>
+                </label>
+                <label>寝室号
+                  <div class="kw-wrap">
+                    <input v-model="newOrder.dorm_room" name="new_order_room" autocomplete="off"
+                      data-lpignore="true" data-1p-ignore="true" placeholder="输入寝室号"
+                      @focus="noField='room'" @input="noField='room'" @blur="noField=''" />
+                    <div v-if="noField==='room' && noRoomOptions.length" class="kw-suggest">
+                      <div v-for="r in noRoomOptions" :key="r" class="kw-item" @mousedown.prevent="pickRoom(r)">
+                        <span class="kw-name">{{ r }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </label>
                 <label>商家<input v-model="newOrder.vendor_name" /></label>
                 <label>餐品<input v-model="newOrder.food_items" /></label>
                 <label>经度（可自动定位或手填）<input v-model="newOrder.longitude" placeholder="103.88" /></label>
                 <label>纬度（可自动定位或手填）<input v-model="newOrder.latitude" placeholder="30.78" /></label>
               </div>
+              <p v-if="locHint" class="hint" style="margin:2px 0 0;color:var(--warn)">{{ locHint }}</p>
               <div class="modal-actions">
                 <button class="btn" @click="tryAutoLocate" :disabled="locating">{{ locating ? '定位中…' : '尝试自动定位'
                   }}</button>
@@ -201,8 +313,19 @@
         <section v-if="current==='tracking'">
           <h1>配送轨迹 · 独有日志</h1>
           <div class="toolbar">
-            <input v-model="trackOrderNo" type="search" name="track_order" autocomplete="off"
-              data-lpignore="true" placeholder="输入订单号检索轨迹" @keyup.enter="loadTrajectory" />
+            <div class="kw-wrap">
+              <input v-model="trackOrderNo" type="search" name="track_order" autocomplete="off"
+                data-lpignore="true" data-1p-ignore="true" placeholder="输入订单号或人名检索轨迹"
+                @keyup.enter="loadTrajectory" @focus="trackSuggestOpen=true"
+                @input="trackSuggestOpen=true" @blur="trackSuggestOpen=false" />
+              <div v-if="trackSuggestOpen && trackSuggestions().length" class="kw-suggest">
+                <div v-for="s in trackSuggestions()" :key="s.no" class="kw-item"
+                  @mousedown.prevent="pickTrackOrder(s)">
+                  <span class="kw-name mono">{{ s.no }}</span>
+                  <span class="kw-dorm">{{ s.name }} · {{ s.building }} {{ s.room }}</span>
+                </div>
+              </div>
+            </div>
             <button class="btn primary" @click="loadTrajectory">查询轨迹</button>
             <span class="hint">含每个环节的时间戳、经纬度、配送员与照片</span>
           </div>
@@ -213,11 +336,21 @@
                 }}</span>
               <span class="badge" :class="'st-'+trackLog.order.status">{{ orderLabels[trackLog.order.status] }}</span>
             </div>
+            <div class="track-map-wrap">
+              <div class="track-map-head">
+                <span>订单当前位置与运输车路径</span>
+                <span class="track-pos mono">{{ trackPosLabel }}</span>
+              </div>
+              <div id="track-map" class="track-map"></div>
+              <p class="hint track-map-hint">{{ trackPosHint }}</p>
+            </div>
             <div class="timeline">
               <div v-for="(n,i) in trackLog.nodes" :key="n.id" class="tl-item">
                 <div class="tl-dot"></div>
                 <div class="tl-body">
-                  <div class="tl-head"><strong>{{ n.node_label }}</strong><span class="mono">{{ n.occurred_at }}</span>
+                  <div class="tl-head"><strong>{{ n.node_label }}</strong><span class="mono">{{ fmtTime(n.occurred_at) }}</span>
+                    <span class="badge loc-src" :title="'定位来源（可审计）：' + (n.location_source || 'manual')">{{
+                      locationSourceName(n.location_source) }}</span>
                   </div>
                   <div class="tl-meta">配送员 {{ n.courier_name || '—' }} · 经纬度 ({{ n.longitude || '—' }}, {{ n.latitude ||
                     '—' }})</div>
@@ -246,7 +379,7 @@
               </select>
               <select v-model="photoNodeId">
                 <option :value="null">选择配送节点</option>
-                <option v-for="n in photoNodes" :key="n.id" :value="n.id">{{ n.node_label }} · {{ n.occurred_at }}
+                <option v-for="n in photoNodes" :key="n.id" :value="n.id">{{ n.node_label }} · {{ fmtTime(n.occurred_at) }}
                 </option>
               </select>
               <input type="file" accept="image/*" @change="onFilePick" />
@@ -267,6 +400,10 @@
               <h3>审核结论：{{ photoStatusText(photoResult.audit_status) }}</h3>
               <p v-if="photoResult.reject_reason" :class="photoResult.audit_status==='rejected' ? 'reject' : 'review'">
                 {{ photoResult.reject_reason }}</p>
+              <p v-if="photoResult.audit_result && photoResult.audit_result.room_mismatch_reason"
+                class="mismatch-warning">
+                ⚠ {{ photoResult.audit_result.room_mismatch_reason }}
+              </p>
               <div class="metrics">
                 <span>亮度 {{ photoResult.audit_metrics.brightness }}</span>
                 <span>清晰度 {{ photoResult.audit_metrics.edge_variance }}</span>
@@ -289,51 +426,383 @@
 
         <!-- 异常 -->
         <section v-if="current==='anomalies'">
-          <h1>异常上报与处理</h1>
-          <div class="panel">
-            <div class="toolbar">
-              <select v-model="anomalyOrderId">
-                <option :value="null">选择订单</option>
-                <option v-for="o in orders" :key="o.id" :value="o.id">{{ o.order_no }} - {{ o.customer_name }}</option>
-              </select>
-              <select v-model="anomalyType">
-                <option value="lost">外卖丢失</option>
-                <option value="not_delivered">未配送到寝</option>
-              </select>
-              <input v-model="anomalyReporter" name="anomaly_reporter" autocomplete="off"
-              data-lpignore="true" placeholder="上报人（默认当前姓名）" />
-              <button class="btn primary" @click="reportAnomaly">上报异常</button>
-              <button v-if="currentRole==='admin'" class="btn" @click="checkTimeouts">检查超时补偿</button>
-            </div>
+          <h1>异常应急</h1>
+
+          <div class="an-tabs">
+            <button class="an-tab" :class="{active: anomalyTab==='case'}" @click="switchAnomalyTab('case')">
+              异常工单<span v-if="anomalies.length" class="an-tab-n">{{ anomalies.length }}</span>
+            </button>
+            <button class="an-tab" :class="{active: anomalyTab==='feedback'}" @click="switchAnomalyTab('feedback')">
+              反馈报修<span v-if="feedbackList.length" class="an-tab-n">{{ feedbackList.length }}</span>
+            </button>
+            <button class="an-tab" :class="{active: anomalyTab==='archive'}" @click="switchAnomalyTab('archive')">
+              归档库<span v-if="archiveList.length" class="an-tab-n">{{ archiveList.length }}</span>
+            </button>
           </div>
-          <div v-for="a in anomalies" :key="a.id" class="panel anomaly-card">
-            <div class="anomaly-head">
-              <strong>#{{ a.id }}</strong>
-              <span class="badge red">{{ a.anomaly_type_label }}</span>
-              <span class="badge" :class="'an-'+a.status">{{ a.status_label }}</span>
-              <span class="mono">上报人 {{ a.reported_by }}（{{ roleName(a.reported_role) }}）</span>
-              <span class="mono">时间 {{ a.reported_at }}</span>
-            </div>
-            <div v-if="a.located_node_type" class="located">📍 已定位问题环节：{{ a.located_node_label }}</div>
-            <div v-if="a.compensation_granted" class="located">💰 已补偿 {{ a.compensation_amount }} 元 · {{ a.resolution }}
-            </div>
-            <div class="log-list">
-              <div v-for="(h,i) in a.handle_log" :key="i" class="log-item">
-                <span class="log-ts">{{ h.ts }}</span>
-                <strong>{{ h.action }}</strong> · {{ h.operator }}：{{ h.detail }}
+
+          <!-- ==================== 异常工单 ==================== -->
+          <div v-show="anomalyTab==='case'">
+            <div class="panel">
+              <div class="toolbar">
+                <select v-model="anomalyOrderId">
+                  <option :value="null">选择订单</option>
+                  <option v-for="o in orders" :key="o.id" :value="o.id">{{ o.order_no }} - {{ o.customer_name }}</option>
+                </select>
+                <select v-model="anomalyType">
+                  <option value="lost">外卖丢失</option>
+                  <option value="not_delivered">未配送到寝</option>
+                  <option value="other">其他（自定义）</option>
+                </select>
+                <input v-if="anomalyType==='other'" v-model="anomalyCustomType" name="anomaly_custom"
+                  autocomplete="off" placeholder="请说明异常类型，如：送错寝室" style="width:180px" />
+                <input v-model="anomalyReporter" name="anomaly_reporter" autocomplete="off" data-lpignore="true"
+                  placeholder="上报人（默认当前姓名）" />
+                <button class="btn primary" @click="reportAnomaly">上报异常</button>
+                <button v-if="currentRole==='admin'" class="btn" @click="checkTimeouts">检查超时补偿</button>
               </div>
             </div>
-            <div v-if="currentRole==='admin'" class="anomaly-actions">
-              <button class="mini" @click="locateAnomaly(a)">定位环节</button>
-              <button class="mini" @click="handleAnomaly(a)">开始核查</button>
-              <button class="mini" @click="openContact(a,'rider')">联系骑手</button>
-              <button class="mini" @click="openContact(a,'student')">反馈学生</button>
-              <button class="mini warn" @click="compensateAnomaly(a)">触发补偿</button>
-              <button class="mini" @click="resolveAnomaly(a)">闭环解决</button>
-              <button class="mini" @click="viewAnomalyTrajectory(a)">查看轨迹</button>
+
+            <div v-for="a in anomalies" :key="a.id" class="panel anomaly-card">
+              <!-- 工单头 -->
+              <div class="an-header">
+                <div class="an-id">
+                  <strong class="mono">{{ a.case && a.case.case_no ? a.case.case_no : ('#' + a.id) }}</strong>
+                  <span class="an-pri" :class="'pri-' + (a.case ? a.case.priority : 'P2')">
+                    {{ a.case ? a.case.priority : 'P2' }} {{ a.case ? a.case.priority_label : '' }}
+                  </span>
+                  <span class="badge red">{{ a.anomaly_type_label }}</span>
+                </div>
+                <div class="an-sla" v-if="a.case && a.case.sla.due"
+                  :class="{overdue: a.case.sla.overdue}">
+                  <span v-if="a.case.sla.overdue">已超时 {{ -a.case.sla.left_minutes }} 分钟</span>
+                  <span v-else>剩余 {{ slaText(a.case.sla.left_minutes) }}</span>
+                </div>
+              </div>
+              <div class="an-meta mono">
+                上报 {{ a.reported_by }}（{{ roleName(a.reported_role) }}） · {{ a.reported_at }}
+                <span v-if="a.case && a.case.order_no"> · 订单 {{ a.case.order_no }}</span>
+              </div>
+
+              <!-- 阶段条 -->
+              <div class="an-steps" v-if="a.case">
+                <div v-for="(s, i) in a.case.stages" :key="s.key" class="an-step"
+                  :class="{done: s.done, current: a.case.stage === s.key}">
+                  <span class="an-step-dot"></span>
+                  <span class="an-step-label">{{ s.label }}</span>
+                  <span v-if="i < a.case.stages.length - 1" class="an-step-line"></span>
+                </div>
+              </div>
+
+
+              <!-- 已定位 / 补偿 / 定责 -->
+              <div v-if="a.case && a.case.attribution" class="located">
+                ⚖ 定责：{{ a.case.attribution_label }}
+                <span v-if="a.compensation_granted"> · 已补偿 {{ a.compensation_amount }} 元</span>
+                <span v-else-if="a.case.need_pay" class="an-warn"> · 尚未补偿，不能结案</span>
+              </div>
+
+              <!-- 当前阶段操作区 -->
+              <div v-if="currentRole==='admin' && a.case" class="an-stage-box">
+                <div class="an-stage-title">
+                  当前阶段：{{ a.case.stage_label }}
+                  <span v-if="a.case.assignee" class="an-warn"> · 负责人 {{ a.case.assignee }}</span>
+                </div>
+
+                <!-- 核查阶段：看轨迹 → 定位问题环节 → 写核查结论 -->
+                <div v-if="a.case.stage==='verify'" class="an-form-col">
+
+                  <div class="an-actions">
+                    <button class="an-act primary" @click="viewAnomalyTrajectory(a)">
+                      <span class="an-act-ico">🗺</span>核对配送轨迹
+                    </button>
+                    <button class="an-act" @click="openContact(a,'driver')">
+                      <span class="an-act-ico">🚚</span>联系配送员
+                    </button>
+                    <button class="an-act" @click="openContact(a,'station')">
+                      <span class="an-act-ico">🏢</span>联系站点
+                    </button>
+                    <button class="an-act" @click="openContact(a,'student')">
+                      <span class="an-act-ico">👤</span>联系学生
+                    </button>
+                  </div>
+
+                  <div class="an-locate">
+                    <label class="an-locate-label">问题环节</label>
+                    <select v-model="caseInputs[a.id].nodeType" @change="onNodeTypeChange(a)">
+                      <option value="">请选择出问题环节</option>
+                      <option v-for="n in nodeOptions" :key="n.key" :value="n.key">{{ n.label }}</option>
+                      <option value="other">其他（自行填写）</option>
+                    </select>
+                    <input v-if="caseInputs[a.id].nodeType === 'other'"
+                      v-model="caseInputs[a.id].nodeCustom" autocomplete="off" class="an-locate-custom"
+                      placeholder="请说明具体环节，如：宿舍楼下被他人取走" />
+                    <button class="mini primary" @click="submitLocate(a)"
+                      :disabled="!caseInputs[a.id].nodeType">确认定位</button>
+                  </div>
+                  <p v-if="a.located_node_type" class="an-located-ok">
+                    已定位：{{ a.located_node_label }}
+                  </p>
+
+                  <label class="an-field-wide">核查结论
+                    <input v-model="caseInputs[a.id].conclusion" autocomplete="off"
+                      placeholder="写清查到了什么，如：监控显示交接后未上车，确认校外丢失" />
+                  </label>
+                </div>
+
+                <div v-if="a.case.stage==='action'" class="an-form-col">
+
+                  <!-- 定责 -->
+                  <label>定责归属
+                    <select v-model="caseInputs[a.id].attribution">
+                      <option value="">请选择责任方</option>
+                      <option v-for="o in a.case.attribution_options" :key="o.key" :value="o.key">{{ o.label }}</option>
+                    </select>
+                  </label>
+
+                  <!-- 结算 -->
+                  <div class="an-form">
+                    <button class="mini warn" @click="openSettle(a)" :disabled="a.compensation_granted">
+                      {{ a.compensation_granted ? ('已结算 ' + a.compensation_amount + ' 元') : '协商结算' }}
+                    </button>
+                    <span class="hint" v-if="!a.compensation_granted">
+                      点开后可选补偿对象、责任对象和金额；结算后三方都会收到通知
+                    </span>
+                    <span class="hint" v-else>已结算，不可重复</span>
+                  </div>
+                </div>
+
+                <!-- 结案：结案报告（推进复盘需要报告） -->
+                <div v-if="a.case.stage==='close'" class="an-form-col">
+                  <div v-if="a.case.attribution" class="an-guide">
+                    <div class="an-guide-row">
+                      <span class="an-guide-k">定责</span>
+                      <span>{{ a.case.attribution_label }}</span>
+                    </div>
+                    <div class="an-guide-row">
+                      <span class="an-guide-k">补偿</span>
+                      <span>{{ a.compensation_granted ? ('已补偿 ' + a.compensation_amount + ' 元') : '未补偿' }}</span>
+                    </div>
+                  </div>
+
+                  <label>结案报告
+                    <input v-model="caseInputs[a.id].summary" autocomplete="off"
+                      placeholder="写清处理结果与改进点，如：已赔付并新增取餐核对环节" />
+                  </label>
+
+                  <!-- 选中项的判据 -->
+                  <div v-if="caseInputs[a.id].attribution" class="an-guide">
+                    <div class="an-guide-row">
+                      <span class="an-guide-k">适用情形</span>
+                      <span>{{ guideOf(a.case, caseInputs[a.id].attribution).when }}</span>
+                    </div>
+                    <div class="an-guide-row">
+                      <span class="an-guide-k">应核对的证据</span>
+                      <span>{{ guideOf(a.case, caseInputs[a.id].attribution).evidence }}</span>
+                    </div>
+                    <div v-if="needPay(a.case, caseInputs[a.id].attribution)"
+                      class="an-guide-row an-guide-warn">
+                      <span class="an-guide-k">注意</span>
+                      <span>该定责需要补偿，未补偿无法结案</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 复盘：展示结案报告（终态，只读） -->
+                <div v-if="a.case.stage==='retro'" class="an-guide">
+                  <div class="an-guide-row">
+                    <span class="an-guide-k">结案报告</span>
+                    <span>{{ a.case.close_summary || '（未填写）' }}</span>
+                  </div>
+                  <div class="an-guide-row" v-if="a.case.attribution_label">
+                    <span class="an-guide-k">定责</span>
+                    <span>{{ a.case.attribution_label }}</span>
+                  </div>
+                  <div class="an-guide-row" v-if="a.case.verify_conclusion">
+                    <span class="an-guide-k">核查结论</span>
+                    <span>{{ a.case.verify_conclusion }}</span>
+                  </div>
+                </div>
+
+                <!-- 推进按钮 -->
+                <div class="an-advance">
+                  <button v-if="a.case.next_stage" class="btn primary" @click="advanceCase(a)">
+                    推进到「{{ a.case.next_stage_label }}」
+                  </button>
+                  <button v-if="a.case.stage==='retro' && !a.case.archived_at" class="btn primary"
+                    @click="archiveCase(a)">归档卷宗</button>
+                  <span v-if="a.case.stage==='retro'" class="hint">
+                    归档后从工作台移除，可在「归档库」按类别查找
+                  </span>
+                  <span v-if="frontGate(a)" class="an-gate">{{ frontGate(a) }}</span>
+                </div>
+              </div>
+
+              <!-- 证据链 + 时间线 -->
+              <div class="an-evidence" v-if="a.case && a.case.evidence.length">
+                <span class="an-ev-title">证据链</span>
+                <span v-for="(e, i) in a.case.evidence.slice(-4)" :key="i" class="an-ev-item">
+                  {{ e.note }}
+                </span>
+              </div>
+              <div class="log-list">
+                <div v-for="(h,i) in a.handle_log" :key="i" class="log-item">
+                  <span class="log-ts">{{ h.ts }}</span>
+                  <strong>{{ h.action }}</strong> · {{ h.operator }}：{{ h.detail }}
+                </div>
+              </div>
             </div>
           </div>
+
+
+          <!-- ==================== 归档库 ==================== -->
+          <div v-show="anomalyTab==='archive'">
+            <div class="panel">
+              <div class="ar-toolbar">
+                <div class="kw-wrap">
+                  <input v-model="archiveKeyword" type="search" name="archive_kw" autocomplete="off"
+                    data-lpignore="true" placeholder="搜索工单号 / 订单号 / 描述 / 结案报告"
+                    @input="loadArchived()" />
+                </div>
+                <button class="btn" @click="loadArchived">搜索</button>
+              </div>
+
+              <div v-for="g in archiveCategories" :key="g.group" class="ar-group">
+                <span class="ar-group-label">{{ g.label }}</span>
+                <button class="ar-chip" :class="{active: !archiveGroup && !archiveKey}"
+                  @click="pickArchiveCategory(null, null)">全部</button>
+                <button v-for="it in g.items" :key="g.group + it.key" class="ar-chip"
+                  :class="{active: archiveGroup === g.group && archiveKey === it.key}"
+                  @click="pickArchiveCategory(g.group, it.key)">
+                  {{ it.label }}<span class="ar-chip-n">{{ it.count }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div v-for="a in archiveList" :key="'ar'+a.id" class="panel ar-card">
+              <div class="ar-head">
+                <strong class="mono">{{ a.case ? a.case.case_no : ('#' + a.id) }}</strong>
+                <span class="badge">{{ a.anomaly_type_label }}</span>
+                <span class="badge" v-if="a.case && a.case.attribution_label">
+                  {{ a.case.attribution_label }}
+                </span>
+                <span class="ar-date mono">归档于 {{ fmtTime(a.archived_at) }}</span>
+              </div>
+              <div class="ar-summary">
+                <div class="ar-row"><span class="ar-k">结案报告</span><span>{{ a.case ? a.case.close_summary : '' }}</span></div>
+                <div class="ar-row"><span class="ar-k">核查结论</span><span>{{ a.case ? a.case.verify_conclusion : '' }}</span></div>
+                <div class="ar-row" v-if="a.case && a.case.compensation_granted">
+                  <span class="ar-k">结算</span><span>{{ a.compensation_amount }} 元 · {{ a.resolution }}</span>
+                </div>
+                <div class="ar-row"><span class="ar-k">关联订单</span><span class="mono">{{ a.case ? a.case.order_no : '' }}</span></div>
+              </div>
+              <div class="ar-actions">
+                <button class="mini" @click="openArchivedDetail(a)">查看完整卷宗</button>
+                <button class="mini" @click="unarchiveCase(a)">取回工作台</button>
+              </div>
+            </div>
+            <p v-if="!archiveList.length" class="hint" style="padding:12px 4px">归档库暂无卷宗</p>
+          </div>
+
+          <!-- ==================== 反馈报修 ==================== -->
+          <div v-show="anomalyTab==='feedback'">
+            <div class="panel">
+              <div class="panel-head">反馈系统问题</div>
+              <p class="hint">平台 bug、数据错误、功能异常都可以在这里报；提交后立即通知管理员，按紧急优先处理。</p>
+              <div class="form-grid">
+                <label style="grid-column:1/-1">问题标题
+                  <input v-model="feedbackForm.title" name="fb_title" autocomplete="off"
+                    placeholder="一句话说明，例如：订单列表点轨迹没反应" />
+                </label>
+                <label style="grid-column:1/-1">详细描述
+                  <input v-model="feedbackForm.description" name="fb_desc" autocomplete="off"
+                    placeholder="复现步骤、期望结果、实际结果" />
+                </label>
+              </div>
+              <div class="gps-photo-head">
+                <input type="file" accept="image/*" ref="fbPhotoInput" style="display:none" @change="fbPhotoPick" />
+                <button class="btn" @click="$refs.fbPhotoInput.click()">添加截图</button>
+                <span v-if="feedbackForm.photoName" class="hint">已选 {{ feedbackForm.photoName }}</span>
+              </div>
+              <img v-if="feedbackForm.photoPreview" :src="feedbackForm.photoPreview" class="gps-photo-preview"
+                alt="问题截图" />
+              <div class="modal-actions">
+                <button class="btn primary" @click="submitFeedback">提交反馈</button>
+              </div>
+            </div>
+
+            <div v-for="f in feedbackList" :key="f.id" class="panel fb-card">
+              <div class="fb-head">
+                <span class="fb-pri" :class="'pri-' + f.priority">{{ f.priority_label }}</span>
+                <strong>{{ f.title }}</strong>
+                <span class="badge" :class="'fb-' + f.status">{{ f.status_label }}</span>
+                <span class="mono fb-time">{{ f.created_at }}</span>
+              </div>
+              <p v-if="f.description" class="fb-desc">{{ f.description }}</p>
+              <div v-if="f.photos && f.photos.length" class="tl-photos">
+                <img v-for="(p, i) in f.photos" :key="i" :src="'/static/' + p.file_path"
+                  class="tl-photo-thumb" alt="问题截图" />
+              </div>
+              <div class="fb-foot">
+                <span class="mono">{{ f.reporter_name }}（{{ roleName(f.reporter_role) }}）</span>
+                <span v-if="f.handler_name" class="mono">· {{ f.handler_name }} 处理：{{ f.handle_note }}</span>
+                <template v-if="currentRole==='admin' && f.status!=='resolved'">
+                  <button class="mini" @click="handleFeedback(f, 'handling')">处理中</button>
+                  <button class="mini" @click="handleFeedback(f, 'resolved')">标记解决</button>
+                </template>
+              </div>
+            </div>
+            <p v-if="!feedbackList.length" class="hint" style="padding:12px 4px">暂无反馈</p>
+          </div>
         </section>
+
+
+          <!-- 协商结算 -->
+          <div v-if="settleModal.show" class="modal-mask">
+            <div class="modal" style="max-width:480px">
+              <h3>协商结算</h3>
+              <p class="hint">订单 {{ settleModal.orderNo }} · 建议先与各方电话或私聊确认责任与金额</p>
+
+              <div class="an-settle-grid single">
+                <label>补偿对象
+                  <select v-model="settleModal.targetId">
+                    <option v-for="p in settleModal.parties" :key="'t'+p.id" :value="p.id">
+                      {{ p.name }}（{{ p.role_label }}）
+                    </option>
+                  </select>
+                </label>
+                <label>责任对象（扣款）
+                  <select v-model="settleModal.penaltyId">
+                    <option :value="null">不扣款</option>
+                    <option v-for="p in settleModal.parties" :key="'p'+p.id" :value="p.id">
+                      {{ p.name }}（{{ p.role_label }}）
+                    </option>
+                  </select>
+                </label>
+                <label>金额（元）
+                  <input v-model.number="settleModal.amount" type="number" min="0.01" step="0.5" />
+                </label>
+                <label>说明
+                  <input v-model="settleModal.note" autocomplete="off"
+                    placeholder="如：电话协商后按 8 元赔付" />
+                </label>
+              </div>
+
+              <p class="hint" v-if="settleModal.penaltyId">
+                将从责任对象余额扣除 {{ settleModal.amount }} 元，并补偿给补偿对象；
+                双方都会收到系统通知与私聊消息。
+              </p>
+              <p class="hint" v-else>
+                仅补偿不扣款，补偿对象会收到通知与私聊消息。
+              </p>
+
+              <div class="modal-actions">
+                <button class="btn" @click="settleModal.show=false">取消</button>
+                <button class="btn primary" @click="submitSettle" :disabled="settleModal.submitting">
+                  {{ settleModal.submitting ? '处理中…' : '确认结算' }}
+                </button>
+              </div>
+            </div>
+          </div>
 
         <!-- 调度 -->
         <section v-if="current==='dispatch'">
@@ -438,32 +907,167 @@
           </div>
         </section>
 
-        <!-- 通知中心 -->
-        <section v-if="current==='notifications'">
-          <h1>通知中心</h1>
-          <div class="toolbar">
-            <button class="filter-btn" :class="{active: notificationFilter==='all'}"
-              @click="notificationFilter='all'">全部</button>
-            <button class="filter-btn" :class="{active: notificationFilter==='unread'}"
-              @click="notificationFilter='unread'">未读（{{ unreadCount }}）</button>
-            <button class="btn" @click="markAllRead">全部标为已读</button>
-            <button class="btn" @click="refreshNotifications">刷新</button>
+        <!-- 消息中心 -->
+        <section v-if="current==='notifications'" class="msg-center">
+          <h1>消息中心</h1>
+          <div class="msg-tabs">
+            <button class="msg-tab" :class="{active: chat.panel==='notice'}" @click="switchChatPanel('notice')">
+              系统通知
+              <span v-if="unreadCount" class="msg-tab-count">{{ unreadCount }}</span>
+            </button>
+            <button class="msg-tab" :class="{active: chat.panel==='chat'}" @click="switchChatPanel('chat')">
+              私聊
+              <span v-if="chatUnread" class="msg-tab-count">{{ chatUnread }}</span>
+            </button>
           </div>
-          <div class="panel">
-            <div v-for="n in filteredNotifications()" :key="n.id" class="notify-item" :class="{read: n.is_read}"
-              @click="markNotificationRead(n)">
-              <div class="notify-header">
-                <strong>{{ n.title }}</strong>
-                <div class="notify-actions">
-                  <span v-if="!n.is_read" class="badge red">未读</span>
-                  <span v-else class="badge" style="background:#f1f5f9">已读</span>
-                  <button class="mini warn" @click.stop="deleteNotification(n)">删除</button>
+
+          <!-- 系统通知 -->
+          <div v-show="chat.panel==='notice'">
+            <div class="toolbar">
+              <button class="filter-btn" :class="{active: notificationFilter==='all'}"
+                @click="notificationFilter='all'">全部</button>
+              <button class="filter-btn" :class="{active: notificationFilter==='unread'}"
+                @click="notificationFilter='unread'">未读（{{ unreadCount }}）</button>
+              <button class="btn" @click="markAllRead">全部标为已读</button>
+              <button class="btn" @click="refreshNotifications">刷新</button>
+            </div>
+            <div v-for="g in notifGroups" :key="g.key" class="notif-group" :class="'ng-'+g.key">
+              <button class="notif-group-head" @click="toggleGroup(g.key)">
+                <span class="ng-label">{{ g.label }}</span>
+                <span class="ng-count">{{ g.items.length }} 条</span>
+                <span v-if="g.unread" class="ng-unread">{{ g.unread }} 条未读</span>
+                <span class="ng-caret">{{ notifOpen[g.key] ? '收起' : '展开' }}</span>
+              </button>
+              <div v-show="notifOpen[g.key]" class="notif-group-body">
+                <p v-if="!g.items.length" class="empty">暂无此类消息</p>
+                <div v-for="n in g.items" :key="n.id" class="notify-item" :class="{read: n.is_read}"
+                  @click="markNotificationRead(n)">
+                  <div class="notify-header">
+                    <strong>{{ n.title }}</strong>
+                    <div class="notify-actions">
+                      <span class="mono notify-time">{{ formatTime(n.ts) }}</span>
+                      <span v-if="!n.is_read" class="badge red">未读</span>
+                      <span v-else class="badge" style="background:#f1f5f9">已读</span>
+                      <button class="mini warn" @click.stop="deleteNotification(n)">删除</button>
+                    </div>
+                  </div>
+                  <div v-if="notifHighlights(n).length" class="notif-points">
+                    <span v-for="p in notifHighlights(n)" :key="p.k" class="notif-point" :class="'pt-'+p.k">
+                      <i>{{ p.k }}</i>{{ p.v }}
+                    </span>
+                  </div>
+                  <p class="notify-content" :class="{expanded: n._expanded}" @click.stop="n._expanded = !n._expanded">
+                    {{ n.content }}
+                  </p>
                 </div>
               </div>
-              <p class="notify-content">{{ n.content }}</p>
-              <span class="mono notify-time">{{ n.ts }}</span>
             </div>
             <p v-if="!filteredNotifications().length" class="empty">暂无通知</p>
+          </div>
+
+          <!-- 私聊：联系人列表 + 会话窗口 -->
+          <div v-show="chat.panel==='chat'" class="pm-layout">
+            <!-- 左：联系人 -->
+            <aside class="pm-side">
+              <div class="pm-side-top">
+                <input v-model="chat.pmKeyword" type="search" name="pm_search"
+                  autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                  inputmode="search" placeholder="搜索联系人 / 手机号 / 订单号" class="pm-search" />
+                <div class="pm-filters">
+                  <button v-for="f in pmFilters" :key="f.key" class="pm-filter"
+                    :class="{active: chat.pmFilter===f.key}" @click="chat.pmFilter=f.key">
+                    {{ f.label }}<span v-if="f.count" class="pm-filter-count">{{ f.count }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="pm-list">
+                <div v-for="c in pmContacts" :key="c.id" class="pm-item"
+                  :class="{active: chat.peer && chat.peer.id===c.id, pinned: c.pinned}"
+                  @click="selectContact(c)">
+                  <div class="pm-avatar" :class="'av-'+c.role_key">{{ c.name.slice(0,1) }}</div>
+                  <div class="pm-info">
+                    <div class="pm-line1">
+                      <span class="pm-name">{{ c.name }}</span>
+                      <span class="pm-role" :class="'rl-'+c.role_key" :title="c.role">{{ pmRoleShort(c.role) }}</span>
+                      <span v-if="c.pinned" class="pm-pin">置顶</span>
+                    </div>
+                    <div class="pm-line2">
+                      <span v-if="c.last_message" class="pm-preview">{{ c.last_message }}</span>
+                      <span v-else-if="c.last_order_no" class="pm-preview pm-preview-order">
+                        最近订单 {{ c.last_order_no }}
+                      </span>
+                      <span v-else class="pm-preview pm-preview-empty">暂无消息</span>
+                    </div>
+                  </div>
+                  <div class="pm-meta">
+                    <span class="pm-time">{{ pmTime(c.last_at || c.last_order_at) }}</span>
+                    <span v-if="c.unread" class="pm-unread">{{ c.unread > 99 ? '99+' : c.unread }}</span>
+                    <button class="pm-remove" title="从联系人中移除" @click.stop="removeContact(c)">✕</button>
+                  </div>
+                </div>
+                <p v-if="!pmContacts.length" class="pm-empty">
+                  没有匹配的联系人<br /><span>可联系管理员，或与你有订单往来的人</span>
+                </p>
+              </div>
+            </aside>
+
+            <!-- 右：会话 -->
+            <section class="pm-main">
+              <template v-if="chat.peer">
+                <header class="pm-head">
+                  <div class="pm-avatar" :class="'av-'+(chat.peer.role_key||'student')">
+                    {{ chat.peer.name.slice(0,1) }}
+                  </div>
+                  <div class="pm-head-info">
+                    <div class="pm-head-name">
+                      {{ chat.peer.name }}
+                      <span class="pm-role" :class="'rl-'+(chat.peer.role_key||'student')"
+                        :title="chat.peer.role">{{ pmRoleShort(chat.peer.role) }}</span>
+                    </div>
+                    <div class="pm-head-sub">
+                      <span v-if="chat.peer.last_order_no" class="mono">订单 {{ chat.peer.last_order_no }}</span>
+                      <span v-if="chat.peer.order_count" class="pm-head-orders">
+                        {{ chat.peer.order_count }} 单往来
+                      </span>
+                      <span v-if="chat.peer.phone" class="mono">{{ chat.peer.phone }}</span>
+                    </div>
+                  </div>
+                  <button class="pm-head-btn" @click="chat.peer=null; chat.activeId=null; chat.messages=[]">
+                    关闭
+                  </button>
+                </header>
+
+                <div ref="pmMsgs" class="pm-msgs">
+                  <div v-for="(m, idx) in chat.messages" :key="m.id">
+                    <div v-if="pmShowStamp(idx)" class="pm-stamp">{{ pmStamp(m.created_at) }}</div>
+                    <div class="pm-msg" :class="{mine: m.mine}">
+                      <div class="pm-bubble">{{ m.content }}</div>
+                      <div class="pm-msg-time">{{ pmClock(m.created_at) }}</div>
+                    </div>
+                  </div>
+                  <div v-if="!chat.messages.length" class="pm-hint">
+                    <p>还没有聊天记录</p>
+                    <span>发送第一条消息即可开始会话</span>
+                  </div>
+                </div>
+
+                <div class="pm-composer">
+                  <input v-model="chat.draft" @keyup.enter="sendChat"
+                    placeholder="输入消息，回车发送" class="pm-input" />
+                  <button class="btn primary pm-send" :disabled="!chat.draft.trim()"
+                    @click="sendChat">发送</button>
+                </div>
+              </template>
+
+              <div v-else class="pm-placeholder">
+                <div class="pm-placeholder-icon">💬</div>
+                <p>选择左侧联系人开始对话</p>
+                <span>仅可联系管理员，或与你存在订单往来的对象</span>
+              </div>
+            </section>
+          </div>
+        </section>
           </div>
         </section>
 
@@ -472,9 +1076,8 @@
         <section v-if="current==='people'">
           <h1>人员管理</h1>
           <div class="toolbar">
-            <input v-model="people.keyword" type="search" name="people_filter" autocomplete="off"
-              data-lpignore="true" data-1p-ignore="true" inputmode="search"
-              placeholder="搜索姓名 / 联系方式 / 邮箱" />
+            <input v-model="people.keyword" type="search" name="people_filter" autocomplete="off" data-lpignore="true"
+              data-1p-ignore="true" inputmode="search" placeholder="搜索姓名 / 联系方式 / 邮箱" />
             <button class="btn" @click="loadPeople">刷新</button>
             <span class="hint">共 {{ filteredPeople().length }} 人</span>
           </div>
@@ -653,6 +1256,8 @@
               <label>邮箱<input v-model="profile.info.email" name="profile_email" autocomplete="off" /></label>
               <label v-if="currentRole==='student'">楼栋<input v-model="profile.info.dorm_building"
                   placeholder="如 梅园1栋" /></label>
+              <label v-if="currentRole==='station'">负责楼栋<input v-model="profile.info.dorm_building"
+                  placeholder="如 致远居6栋（只显示该楼订单与室内图）" /></label>
               <label v-if="currentRole==='student'">寝室号<input v-model="profile.info.dorm_room"
                   placeholder="如 501" /></label>
               <label>当前密码<input v-model="profile.info.password" type="password" /></label>
@@ -733,7 +1338,7 @@
                 <div class="chat-bubble">正在思考...</div>
               </div>
             </div>
-            <div class="chat-options">
+            <div class="chat-options" v-if="currentRole !== 'student'">
               <label class="chat-approve-toggle">
                 <input type="checkbox" v-model="chat.autoApprove" />
                 自动审批（开启后 Agent 可直接推进配送节点，关闭则先给确认提示）
@@ -761,20 +1366,29 @@
           <p class="hint">{{ gps.order.order_no }} · {{ gps.order.customer_name }} · {{ gps.order.dorm_building }}
             {{ gps.order.dorm_room }}</p>
           <div id="gps-map" class="gps-map"></div>
-          <p class="hint">点击地图落点，或手动输入经纬度（HTTP 环境浏览器自动定位不可用）</p>
+          <p class="hint">进入本页后会自动定位并每 5 秒刷新一次；也可点击地图落点或手动输入经纬度。</p>
           <div class="form-grid">
             <label>经度<input v-model="gps.longitude" placeholder="103.88" /></label>
             <label>纬度<input v-model="gps.latitude" placeholder="30.78" /></label>
           </div>
           <div class="gps-photo">
             <div class="gps-photo-head">
-              <strong>现场照片（可选）</strong>
+              <strong>现场照片
+                <span v-if="gps.advance && photoRequiredFor(nextStatusOf(gps.order))" class="photo-need">必传</span>
+                <span v-else class="photo-opt">可选</span>
               <input type="file" accept="image/*" ref="gpsPhotoInput" style="display:none" @change="gpsPhotoPick" />
               <button class="btn" @click="$refs.gpsPhotoInput.click()">添加照片</button>
               <button v-if="gps.photoBase64" class="mini warn" @click="gpsPhotoClear">移除</button>
               <span v-if="gps.photoName" class="hint">已选 {{ gps.photoName }}</span>
             </div>
             <img v-if="gps.photoPreview" :src="gps.photoPreview" class="gps-photo-preview" alt="现场照片预览" />
+            <p v-if="gps.advance && nextStatusOf(gps.order) === 'dorm_delivery'" class="photo-tip">
+              此照片需<strong>寝室号与外卖同框</strong>，用于核对是否送达正确寝室；
+              系统会重点审核这一环节的照片。
+            </p>
+            <p v-else-if="gps.advance && nextStatusOf(gps.order) === 'handover'" class="photo-tip">
+              此照片需<strong>外卖与交接场景同框</strong>，用于证明已装上运输车。
+            </p>
             <p class="hint">照片会挂到本次节点并自动进入图片审核（黑图 / 花图会判为质量不通过并计入订单风险）。</p>
           </div>
           <div class="modal-actions">
@@ -787,7 +1401,7 @@
 
       <div v-if="contactModal.show && contactModal.target" class="modal-mask">
         <div class="modal" style="width:520px">
-          <h3>{{ contactModal.kind === 'rider' ? '联系骑手' : '反馈学生' }}</h3>
+          <h3>{{ contactModal.kind === 'driver' ? '联系运输车配送员' : (contactModal.kind === 'station' ? '联系楼下站点人员' : '反馈收货学生') }}</h3>
           <p class="hint">订单 {{ contactModal.contacts && contactModal.contacts.order_no }} · 异常 #{{ contactModal.anomaly
             && contactModal.anomaly.id }}</p>
           <div class="info-grid">
@@ -797,6 +1411,9 @@
           </div>
           <div class="form-grid">
             <label style="grid-column:1/-1">沟通内容<input v-model="contactModal.detail" /></label>
+            <p class="hint" style="grid-column:1/-1;margin:2px 0 0">
+              发送后会同时写入与该{{ contactModal.kind === 'driver' ? '配送员' : (contactModal.kind === 'station' ? '站点人员' : '学生') }}的私聊会话，可在「消息中心 → 私聊」继续沟通
+            </p>
           </div>
           <div class="modal-actions">
             <button class="btn" @click="closeContactModal">取消</button>
@@ -804,6 +1421,7 @@
           </div>
         </div>
       </div>
+
       <!-- 节点照片查看弹窗：点击缩略图放大，可保存 -->
       <div v-if="photoView" class="modal-mask" @click="photoView=null">
         <div class="modal photo-modal" @click.stop>
@@ -820,15 +1438,77 @@
         </div>
       </div>
     </template>
+
+    <!-- 全局提示 / 确认对话框（替代原生 alert / confirm） -->
+    <div v-if="uiDialog.show" class="ud-mask" @click.self="uiDialogClose(false)">
+      <div class="ud" :class="'ud-'+uiDialog.type" role="dialog" aria-modal="true">
+        <div class="ud-head">
+          <span class="ud-icon">
+            <svg v-if="uiDialog.type==='success'" viewBox="0 0 24 24" fill="none">
+              <path d="M4 12.5l5 5L20 6.5" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <svg v-else-if="uiDialog.type==='error'" viewBox="0 0 24 24" fill="none">
+              <path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" />
+            </svg>
+            <svg v-else-if="uiDialog.type==='warn'" viewBox="0 0 24 24" fill="none">
+              <path d="M12 7v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              <circle cx="12" cy="17.4" r="1.3" fill="currentColor" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.4" stroke="currentColor" stroke-width="1.9" />
+              <path d="M12 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <circle cx="12" cy="7.8" r="1.25" fill="currentColor" />
+            </svg>
+          </span>
+          <div class="ud-titles">
+            <div class="ud-title">{{ uiDialog.title }}</div>
+            <div v-if="uiDialog.subtitle" class="ud-sub">{{ uiDialog.subtitle }}</div>
+          </div>
+        </div>
+
+        <div class="ud-body">{{ uiDialog.message }}</div>
+        <div v-if="uiDialog.withInput" class="ud-input-wrap">
+          <input v-model="uiDialog.input" :placeholder="uiDialog.inputPlaceholder"
+            autocomplete="off" data-lpignore="true" @keyup.enter="uiDialogClose(true)" />
+        </div>
+
+        <div class="ud-actions">
+          <button v-if="uiDialog.cancelText" class="btn ud-cancel"
+            @click="uiDialogClose(false)">{{ uiDialog.cancelText }}</button>
+          <button class="btn primary ud-ok" ref="udOk" @click="uiDialogClose(true)">
+            {{ uiDialog.okText }}
+          </button>
+        </div>
+      </div>
+    </div>
+
   </div>
 
-  <script src="/vue.global.prod.js"></script>
-  <script src="/echarts.min.js"></script>
+  <script>
+    (function () {
+      function show(msg, detail) {
+        var box = document.createElement('pre');
+        box.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;margin:0;padding:12px 14px;background:#fee2e2;color:#b91c1c;border-bottom:2px solid #ef4444;font:13px/1.6 monospace;white-space:pre-wrap;max-height:45vh;overflow:auto';
+        box.textContent = '页面错误：' + msg + (detail ? '\n' + detail : '');
+        document.body.appendChild(box);
+      }
+      window.addEventListener('error', function (e) {
+        show(e.message || '脚本错误', (e.filename || '') + ':' + (e.lineno || '') + (e.error && e.error.stack ? '\n' + e.error.stack : ''));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        show('未处理的 Promise 异常', String((e.reason && e.reason.stack) || e.reason || ''));
+      });
+    })();
+  </script>
+  <script src="/vue.global.prod.js?v=20261208i"></script>
+  <script src="/echarts.min.js?v=20261208i"></script>
   <script>
     window._AMapSecurityConfig = { securityJsCode: '74094a260f7df449781c1cf7f02dda24' };
   </script>
   <script src="https://webapi.amap.com/maps?v=2.0&key=5a038e31753a90399eaa5eecaea22552"></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261208i"></script>
 </body>
 
 </html>

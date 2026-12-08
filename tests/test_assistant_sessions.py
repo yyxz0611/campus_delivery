@@ -35,7 +35,7 @@ def _ensure_user(db, phone: str, name: str, role: str) -> int:
 
 def test_thread_id_isolated_by_role():
     admin = resolve_thread_id((7, "admin"), None)
-    rider = resolve_thread_id((7, "rider"), None)
+    rider = resolve_thread_id((7, "driver"), None)
     student = resolve_thread_id((7, "student"), None)
     assert len({admin, rider, student}) == 3
 
@@ -96,7 +96,7 @@ def test_student_cannot_notify_other_role():
         tokens = set_context(db, (uid, "student"))
         try:
             res = send_notification.invoke(
-                {"target": "rider", "title": "测试", "content": "内容"}
+                {"target": "driver", "title": "测试", "content": "内容"}
             )
         finally:
             reset_context(tokens)
@@ -141,7 +141,7 @@ def test_admin_can_notify_specific_user_and_is_visible_to_them():
         history = notification_service.history(db, role="student", user_id=student_id)
         assert any(h["title"] == "处理进度" for h in history)
         # 骑手不应看到定向给学生的通知
-        rider_history = notification_service.history(db, role="rider", user_id=None)
+        rider_history = notification_service.history(db, role="driver", user_id=None)
         assert not any(h["title"] == "处理进度" for h in rider_history)
     finally:
         db.close()

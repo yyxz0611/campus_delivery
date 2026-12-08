@@ -52,7 +52,7 @@ def main() -> None:
                 db.add(user)
                 db.flush()
                 user_ids[phone] = user
-            db.add(models.UserCredential(user_id=user.id, role=role or "rider", password_hash=password_hash or ""))
+            db.add(models.UserCredential(user_id=user.id, role=role or "driver", password_hash=password_hash or ""))
         db.commit()
         print(f"迁移完成：{len(user_ids)} 个用户")
     finally:
