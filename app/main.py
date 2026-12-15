@@ -106,6 +106,16 @@ def style_css():
         headers={"Cache-Control": "no-cache"},
     )
 
+
+@app.get("/theme-light.css", include_in_schema=False)
+def theme_light_css():
+    return FileResponse(
+        str(settings.frontend_dir / "theme-light.css"),
+        media_type="text/css",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 @app.get("/vue.global.prod.js", include_in_schema=False)
 def vue_js():
     return FileResponse(str(settings.frontend_dir / "vue.global.prod.js"), media_type="application/javascript")

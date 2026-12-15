@@ -4,8 +4,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
   <title>校园外卖配送对接平台</title>
   <link rel="stylesheet" href="/style.css?v=20261208i" />
+  <link rel="stylesheet" href="/theme-light.css?v=20261215" />
 </head>
 
 <body>
@@ -137,23 +139,33 @@
           </div>
 
           <div class="ov-grid">
-            <div class="panel ov-flow">
-              <div class="panel-head">
-                <span>订单流转</span>
-                <span class="ov-flow-total">{{ stats.total }} 单</span>
+            <div class="ov-left">
+              <div class="panel ov-flow">
+                <div class="panel-head">
+                  <span>订单流转</span>
+                  <span class="ov-flow-total">{{ stats.total }} 单</span>
+                </div>
+                <div class="ov-flow-track">
+                  <div class="ov-flow-seg seg-done" :style="{width: ovPct(stats.delivered)+'%'}"
+                    :title="'已到寝 ' + stats.delivered"></div>
+                  <div class="ov-flow-seg seg-transit" :style="{width: ovPct(stats.in_transit)+'%'}"
+                    :title="'配送中 ' + stats.in_transit"></div>
+                  <div class="ov-flow-seg seg-abnormal" :style="{width: ovPct(stats.abnormal)+'%'}"
+                    :title="'异常 ' + stats.abnormal"></div>
+                </div>
+                <div class="ov-flow-legend">
+                  <span><i class="lg-done"></i>已到寝 {{ stats.delivered }}</span>
+                  <span><i class="lg-transit"></i>配送中 {{ stats.in_transit }}</span>
+                  <span><i class="lg-abnormal"></i>异常 {{ stats.abnormal }}</span>
+                </div>
               </div>
-              <div class="ov-flow-track">
-                <div class="ov-flow-seg seg-done" :style="{width: ovPct(stats.delivered)+'%'}"
-                  :title="'已到寝 ' + stats.delivered"></div>
-                <div class="ov-flow-seg seg-transit" :style="{width: ovPct(stats.in_transit)+'%'}"
-                  :title="'配送中 ' + stats.in_transit"></div>
-                <div class="ov-flow-seg seg-abnormal" :style="{width: ovPct(stats.abnormal)+'%'}"
-                  :title="'异常 ' + stats.abnormal"></div>
-              </div>
-              <div class="ov-flow-legend">
-                <span><i class="lg-done"></i>已到寝 {{ stats.delivered }}</span>
-                <span><i class="lg-transit"></i>配送中 {{ stats.in_transit }}</span>
-                <span><i class="lg-abnormal"></i>异常 {{ stats.abnormal }}</span>
+
+              <div class="panel ov-status">
+                <div class="panel-head">
+                  <span>订单状态分布</span>
+                  <span class="ov-flow-total">{{ stats.total }} 单</span>
+                </div>
+                <div id="ovStatusChart" class="ov-status-chart"></div>
               </div>
             </div>
 
@@ -1053,10 +1065,10 @@
                 </div>
 
                 <div class="pm-composer">
-                  <input v-model="chat.draft" @keyup.enter="sendChat"
+                  <input v-model="chat.draft" @keyup.enter="sendPmChat"
                     placeholder="输入消息，回车发送" class="pm-input" />
                   <button class="btn primary pm-send" :disabled="!chat.draft.trim()"
-                    @click="sendChat">发送</button>
+                    @click="sendPmChat">发送</button>
                 </div>
               </template>
 

@@ -36,7 +36,7 @@ createApp({
       ],
       orderLabels,
       meta: {},
-      stats: { total: 0, in_transit: 0, delivered: 0, abnormal: 0 },
+      stats: { total: 0, in_transit: 0, delivered: 0, abnormal: 0, statusCounts: [] },
       notifications: [],
 
       notificationFilter: 'all',
@@ -336,6 +336,7 @@ createApp({
 
     switchTab(id) {
       this.current = id;
+      if (id === 'dashboard') this.$nextTick(() => this.renderOverviewChart());
       if (id === 'orders') this.loadOrders();
       if (id === 'anomalies') this.loadAnomalies();
       if (id === 'notifications') this.refreshNotifications();
@@ -464,12 +465,54 @@ createApp({
       });
     },
 
+    renderOverviewChart() {
+      const el = document.getElementById('ovStatusChart');
+      if (!el || typeof echarts === 'undefined') return;
+      let instance = echarts.getInstanceByDom(el);
+      if (!instance) instance = echarts.init(el);
+      const data = (this.stats && this.stats.statusCounts) || [];
+      const colors = {
+        '待配送': '#b6c4d2', '已取餐': '#9cc9ef', '已交接': '#5ba4e5',
+        '校内运输中': '#3b82c4', '已达楼下站点': '#1f4e79', '配送中': '#7bb8ea',
+        '已到寝完成': '#2f9e72', '异常': '#cc5a4f', '已取消': '#cbd5e1',
+      };
+      const option = {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} 单 ({d}%)' },
+        legend: {
+          bottom: 0, left: 'center', icon: 'circle', itemWidth: 8, itemHeight: 8,
+          itemGap: 12, type: 'scroll', textStyle: { fontSize: 11, color: '#4a5e70' },
+        },
+        graphic: data.length ? [] : [{
+          type: 'text', left: 'center', top: 'middle',
+          style: { text: '暂无订单', fill: '#8a9bac', fontSize: 13 },
+        }],
+        series: [{
+          type: 'pie', radius: ['46%', '70%'], center: ['50%', '43%'],
+          avoidLabelOverlap: true, minAngle: 3,
+          itemStyle: { borderColor: '#fff', borderWidth: 2 },
+          label: { show: true, formatter: '{b}\n{c}', fontSize: 11, color: '#4a5e70' },
+          labelLine: { length: 6, length2: 6, lineStyle: { color: '#cbd5e1' } },
+          data: data.map(d => ({
+            name: d.name, value: d.value,
+            itemStyle: { color: colors[d.name] || '#5ba4e5' },
+          })),
+        }],
+      };
+      instance.setOption(option, true);
+      instance.resize();
+    },
+
     resizeCharts() {
       if (typeof echarts === 'undefined') return;
       document.querySelectorAll('.chat-chart').forEach(el => {
         const instance = echarts.getInstanceByDom(el);
         if (instance) instance.resize();
       });
+      const ovEl = document.getElementById('ovStatusChart');
+      if (ovEl) {
+        const instance = echarts.getInstanceByDom(ovEl);
+        if (instance) instance.resize();
+      }
     },
 
     scrollChat() {
@@ -825,12 +868,19 @@ createApp({
       const raw = await this.api('GET', '/api/orders');
       const orders = Array.isArray(raw) ? raw : [];
       const transitions = ['handover', 'in_campus', 'arrived_site', 'dorm_delivery'];
+      const statusOrder = ['pending', 'picked', 'handover', 'in_campus', 'arrived_site', 'dorm_delivery', 'delivered', 'abnormal', 'cancelled'];
+      const counts = {};
+      orders.forEach(o => { counts[o.status] = (counts[o.status] || 0) + 1; });
       this.stats = {
         total: orders.length,
         in_transit: orders.filter(o => transitions.includes(o.status)).length,
         delivered: orders.filter(o => o.status === 'delivered').length,
         abnormal: orders.filter(o => o.status === 'abnormal').length,
+        statusCounts: statusOrder
+          .filter(k => counts[k])
+          .map(k => ({ name: orderLabels[k] || k, value: counts[k] })),
       };
+      this.$nextTick(() => this.renderOverviewChart());
     },
 
     onOrderKeywordInput() {
@@ -923,7 +973,7 @@ createApp({
       await this.loadChatThreads();
     },
 
-    async sendChat() {
+    async sendPmChat() {
       const text = (this.chat.draft || '').trim();
       if (!text || !this.chat.peer) return;
       const tid = await this.ensureThread();
